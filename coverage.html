@@ -63,7 +63,7 @@
 				
 				<option value="file3">github.com/pantopic/mercure-lite/internal/message.go (85.7%)</option>
 				
-				<option value="file4">github.com/pantopic/mercure-lite/internal/server.go (73.3%)</option>
+				<option value="file4">github.com/pantopic/mercure-lite/internal/server.go (74.2%)</option>
 				
 				<option value="file5">github.com/pantopic/mercure-lite/internal/util.go (100.0%)</option>
 				
@@ -596,8 +596,8 @@ func (s *server) list(ctx *fasthttp.RequestCtx) <span class="cov0" title="0">{
 }
 
 func (s *server) getJwtKeys(alg, key string) (keys []any) <span class="cov8" title="1">{
-        if strings.HasPrefix(alg, "HS") </span><span class="cov0" title="0">{
-                for _, k := range bytes.Split([]byte(key), []byte("\n")) </span><span class="cov0" title="0">{
+        if strings.HasPrefix(alg, "HS") </span><span class="cov8" title="1">{
+                for _, k := range bytes.Split([]byte(key), []byte("\n")) </span><span class="cov8" title="1">{
                         keys = append(keys, k)
                 }</span>
         }
