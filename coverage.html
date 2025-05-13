@@ -3,7 +3,7 @@
 <html>
 	<head>
 		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-		<title>Go Coverage Report</title>
+		<title>standalone: Go Coverage Report</title>
 		<style>
 			body {
 				background: black;
@@ -55,26 +55,688 @@
 			<div id="nav">
 				<select id="files">
 				
+				<option value="file0">github.com/pantopic/mercure-lite/cmd/standalone/main.go (0.0%)</option>
+				
+				<option value="file1">github.com/pantopic/mercure-lite/internal/connection.go (100.0%)</option>
+				
+				<option value="file2">github.com/pantopic/mercure-lite/internal/hub.go (73.5%)</option>
+				
+				<option value="file3">github.com/pantopic/mercure-lite/internal/message.go (85.7%)</option>
+				
+				<option value="file4">github.com/pantopic/mercure-lite/internal/server.go (73.3%)</option>
+				
+				<option value="file5">github.com/pantopic/mercure-lite/internal/util.go (100.0%)</option>
+				
 				</select>
 			</div>
 			<div id="legend">
 				<span>not tracked</span>
 			
-				<span class="cov0">no coverage</span>
-				<span class="cov1">low coverage</span>
-				<span class="cov2">*</span>
-				<span class="cov3">*</span>
-				<span class="cov4">*</span>
-				<span class="cov5">*</span>
-				<span class="cov6">*</span>
-				<span class="cov7">*</span>
-				<span class="cov8">*</span>
-				<span class="cov9">*</span>
-				<span class="cov10">high coverage</span>
+				<span class="cov0">not covered</span>
+				<span class="cov8">covered</span>
 			
 			</div>
 		</div>
 		<div id="content">
+		
+		<pre class="file" id="file0" style="display: none">package main
+
+import (
+        "context"
+        "github.com/caarlos0/env/v11"
+        "github.com/pantopic/mercure-lite/internal"
+)
+
+func main() <span class="cov0" title="0">{
+        ctx := context.Background()
+        cfg := internal.Config{
+                LISTEN:             ":8001",
+                PUBLISHER_JWT_KEY:  "SECRET",
+                PUBLISHER_JWT_ALG:  "HS256",
+                SUBSCRIBER_JWT_KEY: "SECRET",
+                SUBSCRIBER_JWT_ALG: "HS256",
+                CORS_ORIGINS:       "*",
+        }
+        if err := env.ParseWithOptions(&amp;cfg, env.Options{
+                Prefix: "MERCURE_LITE_",
+        }); err != nil </span><span class="cov0" title="0">{
+                panic(err)</span>
+        }
+        <span class="cov0" title="0">srv := internal.NewServer(cfg)
+        srv.Start(ctx)</span>
+}
+</pre>
+		
+		<pre class="file" id="file1" style="display: none">package internal
+
+import (
+        "encoding/json"
+        "fmt"
+        "net/url"
+)
+
+func newConnection(topics []string) *connection <span class="cov8" title="1">{
+        return &amp;connection{
+                id:     uuidv7(),
+                topics: topics,
+                send:   make(chan message, 256),
+        }
+}</span>
+
+type connection struct {
+        id     string
+        send   chan message
+        topics []string
+        closed bool
+}
+
+func (c connection) Broadcast(h Hub, active bool) <span class="cov8" title="1">{
+        for _, topic := range c.topics </span><span class="cov8" title="1">{
+                b, _ := json.Marshal(c.toSubscription(topic, active))
+                h.Broadcast(newMessage(
+                        "Subscription",
+                        []string{subscriptionTopic},
+                        b,
+                ))
+        }</span>
+}
+
+func (c connection) toSubscription(topic string, active bool) subscription <span class="cov8" title="1">{
+        return subscription{
+                ID:         fmt.Sprintf("/.well-known/mercure/subscriptions/%s/%s", url.QueryEscape(topic), url.QueryEscape(c.id)),
+                Type:       "Subscription",
+                Topic:      topic,
+                Subscriber: c.id,
+                Active:     active,
+                Payload:    make(map[string]any),
+        }
+}</span>
+</pre>
+		
+		<pre class="file" id="file2" style="display: none">package internal
+
+import (
+        "context"
+        "maps"
+        "sync"
+)
+
+type Hub interface {
+        Run(context.Context)
+        Broadcast(message)
+        Register(*connection)
+        Unregister(*connection)
+        Connections() map[*connection]bool
+}
+
+func newHub() *hub <span class="cov8" title="1">{
+        return &amp;hub{
+                subscriptions: make(map[string]map[*connection]bool),
+                broadcast:     make(chan message),
+                register:      make(chan *connection),
+                unregister:    make(chan *connection),
+        }
+}</span>
+
+type hub struct {
+        mutex         sync.RWMutex
+        subscriptions map[string]map[*connection]bool
+        broadcast     chan message
+        register      chan *connection
+        unregister    chan *connection
+}
+
+func (h *hub) Run(ctx context.Context) <span class="cov8" title="1">{
+        for </span><span class="cov8" title="1">{
+                select </span>{
+                case &lt;-ctx.Done():<span class="cov8" title="1">
+                        return</span>
+                case conn := &lt;-h.register:<span class="cov8" title="1">
+                        h.mutex.Lock()
+                        for _, topic := range conn.topics </span><span class="cov8" title="1">{
+                                if _, ok := h.subscriptions[topic]; !ok </span><span class="cov8" title="1">{
+                                        h.subscriptions[topic] = make(map[*connection]bool)
+                                }</span>
+                                <span class="cov8" title="1">h.subscriptions[topic][conn] = true</span>
+                        }
+                        <span class="cov8" title="1">h.mutex.Unlock()</span>
+                case conn := &lt;-h.unregister:<span class="cov8" title="1">
+                        h.mutex.Lock()
+                        for _, topic := range conn.topics </span><span class="cov8" title="1">{
+                                delete(h.subscriptions[topic], conn)
+                        }</span>
+                        <span class="cov8" title="1">h.mutex.Unlock()
+                        conn.closed = true
+                        close(conn.send)</span>
+                case msg := &lt;-h.broadcast:<span class="cov8" title="1">
+                        h.mutex.RLock()
+                        for _, t := range msg.Topics </span><span class="cov8" title="1">{
+                                if connections, ok := h.subscriptions[t]; ok </span><span class="cov8" title="1">{
+                                        for conn := range connections </span><span class="cov8" title="1">{
+                                                select </span>{
+                                                case conn.send &lt;- msg:<span class="cov8" title="1"></span>
+                                                default:<span class="cov0" title="0">
+                                                        if !conn.closed </span><span class="cov0" title="0">{
+                                                                conn.closed = true
+                                                                close(conn.send)
+                                                        }</span>
+                                                }
+                                        }
+                                }
+                        }
+                        <span class="cov8" title="1">h.mutex.RUnlock()</span>
+                }
+        }
+}
+
+func (h *hub) Broadcast(msg message) <span class="cov8" title="1">{
+        h.broadcast &lt;- msg
+}</span>
+
+func (h *hub) Register(conn *connection) <span class="cov8" title="1">{
+        h.register &lt;- conn
+}</span>
+
+func (h *hub) Unregister(conn *connection) <span class="cov8" title="1">{
+        h.unregister &lt;- conn
+}</span>
+
+func (h *hub) Connections() map[*connection]bool <span class="cov0" title="0">{
+        m2 := make(map[*connection]bool)
+        h.mutex.RLock()
+        for _, m := range h.subscriptions </span><span class="cov0" title="0">{
+                maps.Copy(m2, m)
+        }</span>
+        <span class="cov0" title="0">h.mutex.RUnlock()
+        return m2</span>
+}
+</pre>
+		
+		<pre class="file" id="file3" style="display: none">package internal
+
+import (
+        "fmt"
+        "io"
+)
+
+type message struct {
+        ID     string
+        Type   string
+        Topics []string
+        Data   []byte
+}
+
+func newMessage(msgType string, topics []string, data []byte) message <span class="cov8" title="1">{
+        return message{
+                ID:     uuidv7(),
+                Type:   msgType,
+                Topics: topics,
+                Data:   data,
+        }
+}</span>
+
+func (msg message) WriteTo(w io.Writer) (n int64, err error) <span class="cov8" title="1">{
+        out := ""
+        if len(msg.ID) &gt; 0 </span><span class="cov8" title="1">{
+                out += fmt.Sprintf("id: %v\n", msg.ID)
+        }</span>
+        <span class="cov8" title="1">if len(msg.Type) &gt; 0 </span><span class="cov8" title="1">{
+                out += fmt.Sprintf("type: %v\n", msg.Type)
+        }</span>
+        <span class="cov8" title="1">if len(msg.Data) &gt; 0 </span><span class="cov8" title="1">{
+                out += fmt.Sprintf("data: %s\n", msg.Data)
+        }</span>
+        <span class="cov8" title="1">if len(out) == 0 </span><span class="cov0" title="0">{
+                return
+        }</span>
+        <span class="cov8" title="1">out += "\n"
+        if _, err = w.Write([]byte(out)); err != nil </span><span class="cov0" title="0">{
+                return
+        }</span>
+        <span class="cov8" title="1">return int64(len(out)), nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file4" style="display: none">package internal
+
+import (
+        "bufio"
+        "bytes"
+        "context"
+        "crypto/rsa"
+        "crypto/x509"
+        "encoding/json"
+        "encoding/pem"
+        "fmt"
+        "io"
+        "log"
+        "net/http"
+        "slices"
+        "strings"
+        "sync"
+        "time"
+
+        "github.com/benbjohnson/clock"
+        "github.com/golang-jwt/jwt/v5"
+        "github.com/lestrrat-go/httpcc"
+        "github.com/lestrrat-go/jwx/v2/jwk"
+        "github.com/valyala/fasthttp"
+        "github.com/yosida95/uritemplate"
+)
+
+var (
+        subscriptionTopic = "/.well-known/mercure/subscriptions/topic/subscriber"
+        pingPeriod        = 30 * time.Second
+)
+
+type server struct {
+        clock          clock.Clock
+        cfg            Config
+        pubKeys        []any
+        pubKeysJwks    []any
+        subJwksRefresh time.Duration
+        subKeys        []any
+        subKeysJwks    []any
+        pubJwksRefresh time.Duration
+        httpClient     *http.Client
+        mutex          sync.RWMutex
+        hub            Hub
+}
+
+func NewServer(cfg Config) *server <span class="cov8" title="1">{
+        return &amp;server{
+                clock:      clock.New(),
+                cfg:        cfg,
+                httpClient: &amp;http.Client{Timeout: 5 * time.Second},
+                hub:        newHub(),
+        }
+}</span>
+
+func (s *server) allPubKeys() []any <span class="cov8" title="1">{
+        s.mutex.RLock()
+        defer s.mutex.RUnlock()
+        return append(s.pubKeys, s.pubKeysJwks...)
+}</span>
+
+func (s *server) allSubKeys() []any <span class="cov8" title="1">{
+        s.mutex.RLock()
+        defer s.mutex.RUnlock()
+        return append(s.subKeys, s.subKeysJwks...)
+}</span>
+
+func (s *server) Start(ctx context.Context) (err error) <span class="cov8" title="1">{
+        s.pubKeys = s.getJwtKeys(s.cfg.PUBLISHER_JWT_ALG, s.cfg.PUBLISHER_JWT_KEY)
+        s.pubKeysJwks, s.pubJwksRefresh = s.getJwksKeys(s.cfg.PUBLISHER_JWKS_URL)
+        if len(s.allPubKeys()) == 0 </span><span class="cov0" title="0">{
+                return fmt.Errorf("No publish keys available")
+        }</span>
+        <span class="cov8" title="1">s.subKeys = s.getJwtKeys(s.cfg.SUBSCRIBER_JWT_ALG, s.cfg.SUBSCRIBER_JWT_KEY)
+        s.subKeysJwks, s.subJwksRefresh = s.getJwksKeys(s.cfg.SUBSCRIBER_JWKS_URL)
+        if len(s.allSubKeys()) == 0 </span><span class="cov0" title="0">{
+                return fmt.Errorf("No subscriber keys available")
+        }</span>
+        <span class="cov8" title="1">s.startJwksRefresh(ctx)
+        go s.hub.Run(ctx)
+        done := make(chan bool)
+        server := fasthttp.Server{
+                Handler: s.handleFastHTTP,
+        }
+        go func() </span><span class="cov8" title="1">{
+                log.Printf("Listening on %s", s.cfg.LISTEN)
+                if err := server.ListenAndServe(s.cfg.LISTEN); err != nil </span><span class="cov0" title="0">{
+                        log.Fatalf("Error in ListenAndServe: %s", err)
+                        close(done)
+                }</span>
+        }()
+        <span class="cov8" title="1">select </span>{
+        case &lt;-ctx.Done():<span class="cov8" title="1">
+                server.Shutdown()</span>
+        case &lt;-done:<span class="cov0" title="0"></span>
+        }
+        <span class="cov8" title="1">return nil</span>
+}
+
+func (s *server) handleFastHTTP(ctx *fasthttp.RequestCtx) <span class="cov8" title="1">{
+        var (
+                uri  = ctx.Request.URI()
+                path = string(uri.Path())
+        )
+        if !strings.HasPrefix(path, "/.well-known/mercure") </span><span class="cov0" title="0">{
+                ctx.SetStatusCode(404)
+                return
+        }</span>
+        <span class="cov8" title="1">switch path </span>{
+        case "/.well-known/mercure":<span class="cov8" title="1">
+                switch strings.ToUpper(string(ctx.Method())) </span>{
+                case "POST":<span class="cov8" title="1">
+                        s.publish(ctx)</span>
+                case "OPTIONS":<span class="cov0" title="0">
+                        s.options(ctx)</span>
+                case "GET":<span class="cov8" title="1">
+                        s.subscribe(ctx)</span>
+                default:<span class="cov0" title="0">
+                        ctx.SetStatusCode(405)</span>
+                }
+        case "/.well-known/mercure/subscriptions":<span class="cov0" title="0">
+                switch strings.ToUpper(string(ctx.Method())) </span>{
+                case "GET":<span class="cov0" title="0">
+                        s.list(ctx)</span>
+                default:<span class="cov0" title="0">
+                        ctx.SetStatusCode(405)</span>
+                }
+        default:<span class="cov0" title="0">
+                ctx.SetStatusCode(404)</span>
+        }
+}
+
+func (s *server) publish(ctx *fasthttp.RequestCtx) <span class="cov8" title="1">{
+        args := ctx.PostArgs()
+        msg := newMessage(
+                string(args.Peek("type")),
+                s.verifyPublish(ctx, argTopics(args)),
+                args.Peek("data"),
+        )
+        if len(msg.Topics) == 0 </span><span class="cov8" title="1">{
+                ctx.SetStatusCode(403)
+                return
+        }</span>
+        <span class="cov8" title="1">s.hub.Broadcast(msg)
+        ctx.SetContentType("application/ld+json")
+        ctx.Write([]byte(msg.ID))</span>
+}
+
+func (s *server) options(ctx *fasthttp.RequestCtx) <span class="cov0" title="0">{
+        ctx.Response.Header.Set("Access-Control-Allow-Origin", s.cfg.CORS_ORIGINS)
+        ctx.Response.Header.Set("Access-Control-Allow-Headers", "Cache-Control")
+        ctx.Response.Header.Set("Access-Control-Allow-Credentials", "true")
+}</span>
+
+func (s *server) subscribe(ctx *fasthttp.RequestCtx) <span class="cov8" title="1">{
+        topics := argTopics(ctx.Request.URI().QueryArgs())
+        topics = s.verifySubscribe(ctx, topics)
+        if len(topics) &lt; 1 </span><span class="cov8" title="1">{
+                return
+        }</span>
+        // Normalize subscription notification topics
+        <span class="cov8" title="1">for i := range topics </span><span class="cov8" title="1">{
+                t, err := uritemplate.New(topics[i])
+                if err != nil </span><span class="cov0" title="0">{
+                        log.Printf("Invalid topic: %s", topics[i])
+                        ctx.SetStatusCode(400)
+                        return
+                }</span>
+                <span class="cov8" title="1">if t.Match(subscriptionTopic) != nil </span><span class="cov8" title="1">{
+                        topics[i] = subscriptionTopic
+                }</span>
+        }
+        <span class="cov8" title="1">ctx.SetContentType("text/event-stream")
+        ctx.Response.Header.Set("Cache-Control", "no-cache")
+        ctx.Response.Header.Set("Connection", "keep-alive")
+        ctx.Response.Header.Set("Transfer-Encoding", "chunked")
+        ctx.Response.Header.Set("Access-Control-Allow-Origin", s.cfg.CORS_ORIGINS)
+        ctx.Response.Header.Set("Access-Control-Allow-Headers", "Cache-Control")
+        ctx.Response.Header.Set("Access-Control-Allow-Credentials", "true")
+        conn := newConnection(topics)
+        conn.Broadcast(s.hub, true)
+        s.hub.Register(conn)
+        ctx.SetBodyStreamWriter(fasthttp.StreamWriter(func(w *bufio.Writer) </span><span class="cov8" title="1">{
+                defer s.hub.Unregister(conn)
+                defer conn.Broadcast(s.hub, false)
+                w.Write([]byte(":\n"))
+                if err := w.Flush(); err != nil </span><span class="cov0" title="0">{
+                        return
+                }</span>
+                <span class="cov8" title="1">pinger := time.NewTicker(pingPeriod)
+                defer pinger.Stop()
+                var last string
+                for </span><span class="cov8" title="1">{
+                        select </span>{
+                        case msg, ok := &lt;-conn.send:<span class="cov8" title="1">
+                                if !ok </span><span class="cov0" title="0">{
+                                        return
+                                }</span>
+                                <span class="cov8" title="1">if msg.ID == last </span><span class="cov0" title="0">{
+                                        break</span>
+                                }
+                                <span class="cov8" title="1">msg.WriteTo(w)
+                                if err := w.Flush(); err != nil </span><span class="cov0" title="0">{
+                                        return
+                                }</span>
+                                <span class="cov8" title="1">last = msg.ID</span>
+                        case &lt;-pinger.C:<span class="cov8" title="1">
+                                w.Write([]byte(":\n"))
+                                if err := w.Flush(); err != nil </span><span class="cov8" title="1">{
+                                        return
+                                }</span>
+                        }
+                }
+        }))
+}
+
+func (s *server) verifySubscribe(ctx *fasthttp.RequestCtx, topics []string) (res []string) <span class="cov8" title="1">{
+        claims := s.getTokenClaims(ctx, s.allSubKeys())
+        if claims == nil </span><span class="cov8" title="1">{
+                return
+        }</span>
+        <span class="cov8" title="1">for _, t := range topics </span><span class="cov8" title="1">{
+                if slices.Contains(claims.Mercure.Subscribe, t) </span><span class="cov8" title="1">{
+                        res = append(res, t)
+                }</span>
+        }
+        <span class="cov8" title="1">return</span>
+}
+
+func (s *server) verifyPublish(ctx *fasthttp.RequestCtx, topics []string) (res []string) <span class="cov8" title="1">{
+        claims := s.getTokenClaims(ctx, s.allPubKeys())
+        if claims == nil </span><span class="cov8" title="1">{
+                return
+        }</span>
+        <span class="cov8" title="1">for _, t := range topics </span><span class="cov8" title="1">{
+                if slices.Contains(claims.Mercure.Publish, t) </span><span class="cov8" title="1">{
+                        res = append(res, t)
+                }</span>
+        }
+        <span class="cov8" title="1">return</span>
+}
+
+type tokenClaims struct {
+        Mercure struct {
+                Publish   []string `json:"publish"`
+                Subscribe []string `json:"subscribe"`
+        } `json:"mercure"`
+        jwt.RegisteredClaims
+}
+
+func (s *server) getTokenClaims(ctx *fasthttp.RequestCtx, keys []any) *tokenClaims <span class="cov8" title="1">{
+        tokenStr := string(ctx.Request.Header.Peek("Authorization"))
+        if parts := strings.Split(tokenStr, " "); len(parts) == 2 </span><span class="cov8" title="1">{
+                tokenStr = parts[1]
+        }</span> else<span class="cov0" title="0"> {
+                tokenStr = string(ctx.Request.Header.Cookie("mercureAuthorization"))
+        }</span>
+        <span class="cov8" title="1">if tokenStr == "" </span><span class="cov0" title="0">{
+                return nil
+        }</span>
+        <span class="cov8" title="1">claims := new(tokenClaims)
+        var token *jwt.Token
+        var err error
+        for _, k := range keys </span><span class="cov8" title="1">{
+                token, err = jwt.ParseWithClaims(tokenStr, claims, func(token *jwt.Token) (any, error) </span><span class="cov8" title="1">{
+                        return k, nil
+                }</span>)
+                <span class="cov8" title="1">if err != nil </span><span class="cov8" title="1">{
+                        continue</span>
+                }
+                <span class="cov8" title="1">if token.Valid </span><span class="cov8" title="1">{
+                        break</span>
+                }
+        }
+        <span class="cov8" title="1">if !token.Valid </span><span class="cov8" title="1">{
+                log.Printf("Invalid token: %v", err)
+                return nil
+        }</span>
+        <span class="cov8" title="1">return token.Claims.(*tokenClaims)</span>
+}
+
+func (s *server) list(ctx *fasthttp.RequestCtx) <span class="cov0" title="0">{
+        ctx.SetContentType("application/ld+json")
+        list := subscriptionList{
+                Context:     "github.com/pantopic/mercure-lite",
+                ID:          subscriptionTopic,
+                Type:        "Subscriptions",
+                LastEventID: uuidv7(),
+        }
+        for c := range s.hub.Connections() </span><span class="cov0" title="0">{
+                for _, topic := range c.topics </span><span class="cov0" title="0">{
+                        list.Subscriptions = append(list.Subscriptions, c.toSubscription(topic, true))
+                }</span>
+        }
+        <span class="cov0" title="0">b, _ := json.Marshal(list)
+        ctx.Write(b)</span>
+}
+
+func (s *server) getJwtKeys(alg, key string) (keys []any) <span class="cov8" title="1">{
+        if strings.HasPrefix(alg, "HS") </span><span class="cov0" title="0">{
+                for _, k := range bytes.Split([]byte(key), []byte("\n")) </span><span class="cov0" title="0">{
+                        keys = append(keys, k)
+                }</span>
+        }
+        <span class="cov8" title="1">if strings.HasPrefix(alg, "RS") </span><span class="cov8" title="1">{
+                var block *pem.Block
+                rest := []byte(key)
+                var i int
+                for len(rest) &gt; 0 </span><span class="cov8" title="1">{
+                        i++
+                        block, rest = pem.Decode(rest)
+                        if block == nil </span><span class="cov0" title="0">{
+                                log.Printf("Unable to decode %s block #%d", alg, i)
+                                return
+                        }</span>
+                        <span class="cov8" title="1">pubInterface, err := x509.ParsePKIXPublicKey(block.Bytes)
+                        if err != nil </span><span class="cov0" title="0">{
+                                log.Printf("Unable to parse key %s #%d", alg, i)
+                                return
+                        }</span>
+                        <span class="cov8" title="1">keys = append(keys, pubInterface.(*rsa.PublicKey))</span>
+                }
+        }
+        <span class="cov8" title="1">return</span>
+}
+
+func (s *server) getJwksKeys(url string) (keys []any, maxage time.Duration) <span class="cov8" title="1">{
+        if len(url) &gt; 0 </span><span class="cov8" title="1">{
+                resp, err := s.httpClient.Get(url)
+                if err != nil </span><span class="cov0" title="0">{
+                        log.Println(err)
+                        return
+                }</span>
+                <span class="cov8" title="1">defer resp.Body.Close()
+                if resp.StatusCode != 200 </span><span class="cov0" title="0">{
+                        log.Printf("JWKS URL returned %d", resp.StatusCode)
+                        return
+                }</span>
+                <span class="cov8" title="1">var jwks = map[string][]any{}
+                body, err := io.ReadAll(resp.Body)
+                if err != nil </span><span class="cov0" title="0">{
+                        log.Println(err)
+                        return
+                }</span>
+                <span class="cov8" title="1">if err = json.Unmarshal(body, &amp;jwks); err != nil </span><span class="cov0" title="0">{
+                        log.Println(err)
+                        return
+                }</span>
+                <span class="cov8" title="1">for _, k := range jwks["keys"] </span><span class="cov8" title="1">{
+                        kjson, err := json.Marshal(k)
+                        if err != nil </span><span class="cov0" title="0">{
+                                log.Println(err)
+                                return
+                        }</span>
+                        <span class="cov8" title="1">if err := jwk.ParseRawKey(kjson, &amp;k); err != nil </span><span class="cov0" title="0">{
+                                log.Println(err)
+                                return
+                        }</span>
+                        <span class="cov8" title="1">keys = append(keys, k)</span>
+                }
+                <span class="cov8" title="1">maxage = 3600
+                directives, err := httpcc.ParseResponse(resp.Header.Get(`Cache-Control`))
+                if val, present := directives.MaxAge(); present </span><span class="cov0" title="0">{
+                        maxage = time.Duration(max(int(val), 60))
+                }</span>
+        }
+        <span class="cov8" title="1">return</span>
+}
+
+func (s *server) startJwksRefresh(ctx context.Context) <span class="cov8" title="1">{
+        if s.subJwksRefresh &gt; 0 </span><span class="cov8" title="1">{
+                go func() </span><span class="cov8" title="1">{
+                        t := s.clock.Ticker(s.subJwksRefresh)
+                        defer t.Stop()
+                        select </span>{
+                        case &lt;-t.C:<span class="cov8" title="1">
+                                keys, maxage := s.getJwksKeys(s.cfg.SUBSCRIBER_JWKS_URL)
+                                if maxage != s.subJwksRefresh &amp;&amp; maxage &gt; 0 </span><span class="cov0" title="0">{
+                                        s.subJwksRefresh = maxage
+                                        t.Reset(s.subJwksRefresh)
+                                }</span>
+                                <span class="cov8" title="1">if len(keys) &lt; 1 </span><span class="cov0" title="0">{
+                                        break</span>
+                                }
+                                <span class="cov8" title="1">s.mutex.Lock()
+                                s.subKeysJwks = keys
+                                s.mutex.Unlock()</span>
+                        case &lt;-ctx.Done():<span class="cov0" title="0">
+                                return</span>
+                        }
+                }()
+        }
+        <span class="cov8" title="1">if s.pubJwksRefresh &gt; 0 </span><span class="cov8" title="1">{
+                go func() </span><span class="cov8" title="1">{
+                        t := s.clock.Ticker(s.pubJwksRefresh)
+                        defer t.Stop()
+                        select </span>{
+                        case &lt;-t.C:<span class="cov8" title="1">
+                                keys, maxage := s.getJwksKeys(s.cfg.PUBLISHER_JWKS_URL)
+                                if maxage != s.pubJwksRefresh &amp;&amp; maxage &gt; 0 </span><span class="cov0" title="0">{
+                                        s.pubJwksRefresh = maxage
+                                        t.Reset(s.pubJwksRefresh)
+                                }</span>
+                                <span class="cov8" title="1">if len(keys) &lt; 1 </span><span class="cov0" title="0">{
+                                        break</span>
+                                }
+                                <span class="cov8" title="1">s.mutex.Lock()
+                                s.pubKeysJwks = keys
+                                s.mutex.Unlock()</span>
+                        case &lt;-ctx.Done():<span class="cov0" title="0">
+                                return</span>
+                        }
+                }()
+        }
+}
+</pre>
+		
+		<pre class="file" id="file5" style="display: none">package internal
+
+import (
+        "fmt"
+
+        "github.com/gofrs/uuid/v5"
+        "github.com/valyala/fasthttp"
+)
+
+func uuidv7() string <span class="cov8" title="1">{
+        uuid, _ := uuid.NewV7()
+        return fmt.Sprintf("urn:uuid:%s", uuid)
+}</span>
+
+func argTopics(args *fasthttp.Args) []string <span class="cov8" title="1">{
+        bTopics := args.PeekMulti("topic")
+        topics := make([]string, len(bTopics))
+        for i, b := range bTopics </span><span class="cov8" title="1">{
+                topics[i] = string(b)
+        }</span>
+        <span class="cov8" title="1">return topics</span>
+}
+</pre>
 		
 		</div>
 	</body>
