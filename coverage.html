@@ -63,7 +63,7 @@
 				
 				<option value="file3">github.com/pantopic/mercure-lite/internal/message.go (85.7%)</option>
 				
-				<option value="file4">github.com/pantopic/mercure-lite/internal/server.go (74.2%)</option>
+				<option value="file4">github.com/pantopic/mercure-lite/internal/server.go (74.3%)</option>
 				
 				<option value="file5">github.com/pantopic/mercure-lite/internal/util.go (100.0%)</option>
 				
@@ -330,41 +330,34 @@ var (
 )
 
 type server struct {
-        clock          clock.Clock
         cfg            Config
+        clock          clock.Clock
+        ctx            context.Context
+        ctxCancel      context.CancelFunc
+        done           chan bool
+        httpClient     *http.Client
+        hub            Hub
+        mutex          sync.RWMutex
+        pubJwksRefresh time.Duration
         pubKeys        []any
         pubKeysJwks    []any
+        server         *fasthttp.Server
         subJwksRefresh time.Duration
         subKeys        []any
         subKeysJwks    []any
-        pubJwksRefresh time.Duration
-        httpClient     *http.Client
-        mutex          sync.RWMutex
-        hub            Hub
 }
 
 func NewServer(cfg Config) *server <span class="cov8" title="1">{
         return &amp;server{
-                clock:      clock.New(),
                 cfg:        cfg,
+                clock:      clock.New(),
                 httpClient: &amp;http.Client{Timeout: 5 * time.Second},
                 hub:        newHub(),
         }
 }</span>
 
-func (s *server) allPubKeys() []any <span class="cov8" title="1">{
-        s.mutex.RLock()
-        defer s.mutex.RUnlock()
-        return append(s.pubKeys, s.pubKeysJwks...)
-}</span>
-
-func (s *server) allSubKeys() []any <span class="cov8" title="1">{
-        s.mutex.RLock()
-        defer s.mutex.RUnlock()
-        return append(s.subKeys, s.subKeysJwks...)
-}</span>
-
 func (s *server) Start(ctx context.Context) (err error) <span class="cov8" title="1">{
+        s.ctx, s.ctxCancel = context.WithCancel(ctx)
         s.pubKeys = s.getJwtKeys(s.cfg.PUBLISHER_JWT_ALG, s.cfg.PUBLISHER_JWT_KEY)
         s.pubKeysJwks, s.pubJwksRefresh = s.getJwksKeys(s.cfg.PUBLISHER_JWKS_URL)
         if len(s.allPubKeys()) == 0 </span><span class="cov0" title="0">{
@@ -375,26 +368,33 @@ func (s *server) Start(ctx context.Context) (err error) <span class="cov8" title
         if len(s.allSubKeys()) == 0 </span><span class="cov0" title="0">{
                 return fmt.Errorf("No subscriber keys available")
         }</span>
-        <span class="cov8" title="1">s.startJwksRefresh(ctx)
-        go s.hub.Run(ctx)
-        done := make(chan bool)
-        server := fasthttp.Server{
+        <span class="cov8" title="1">s.done = make(chan bool)
+        s.startJwksRefresh()
+        go s.hub.Run(s.ctx)
+        s.server = &amp;fasthttp.Server{
                 Handler: s.handleFastHTTP,
         }
         go func() </span><span class="cov8" title="1">{
                 log.Printf("Listening on %s", s.cfg.LISTEN)
-                if err := server.ListenAndServe(s.cfg.LISTEN); err != nil </span><span class="cov0" title="0">{
+                if err := s.server.ListenAndServe(s.cfg.LISTEN); err != nil </span><span class="cov0" title="0">{
                         log.Fatalf("Error in ListenAndServe: %s", err)
-                        close(done)
+                        s.Stop()
                 }</span>
         }()
-        <span class="cov8" title="1">select </span>{
-        case &lt;-ctx.Done():<span class="cov8" title="1">
-                server.Shutdown()</span>
-        case &lt;-done:<span class="cov0" title="0"></span>
-        }
+        <span class="cov8" title="1">go func() </span><span class="cov8" title="1">{
+                select </span>{
+                case &lt;-ctx.Done():<span class="cov0" title="0">
+                        s.Stop()</span>
+                case &lt;-s.done:<span class="cov8" title="1"></span>
+                }
+        }()
         <span class="cov8" title="1">return nil</span>
 }
+func (s *server) Stop() <span class="cov8" title="1">{
+        close(s.done)
+        s.server.Shutdown()
+        s.ctxCancel()
+}</span>
 
 func (s *server) handleFastHTTP(ctx *fasthttp.RequestCtx) <span class="cov8" title="1">{
         var (
@@ -595,6 +595,18 @@ func (s *server) list(ctx *fasthttp.RequestCtx) <span class="cov0" title="0">{
         ctx.Write(b)</span>
 }
 
+func (s *server) allPubKeys() []any <span class="cov8" title="1">{
+        s.mutex.RLock()
+        defer s.mutex.RUnlock()
+        return append(s.pubKeys, s.pubKeysJwks...)
+}</span>
+
+func (s *server) allSubKeys() []any <span class="cov8" title="1">{
+        s.mutex.RLock()
+        defer s.mutex.RUnlock()
+        return append(s.subKeys, s.subKeysJwks...)
+}</span>
+
 func (s *server) getJwtKeys(alg, key string) (keys []any) <span class="cov8" title="1">{
         if strings.HasPrefix(alg, "HS") </span><span class="cov8" title="1">{
                 for _, k := range bytes.Split([]byte(key), []byte("\n")) </span><span class="cov8" title="1">{
@@ -666,7 +678,7 @@ func (s *server) getJwksKeys(url string) (keys []any, maxage time.Duration) <spa
         <span class="cov8" title="1">return</span>
 }
 
-func (s *server) startJwksRefresh(ctx context.Context) <span class="cov8" title="1">{
+func (s *server) startJwksRefresh() <span class="cov8" title="1">{
         if s.subJwksRefresh &gt; 0 </span><span class="cov8" title="1">{
                 go func() </span><span class="cov8" title="1">{
                         t := s.clock.Ticker(s.subJwksRefresh)
@@ -684,7 +696,7 @@ func (s *server) startJwksRefresh(ctx context.Context) <span class="cov8" title=
                                 <span class="cov8" title="1">s.mutex.Lock()
                                 s.subKeysJwks = keys
                                 s.mutex.Unlock()</span>
-                        case &lt;-ctx.Done():<span class="cov0" title="0">
+                        case &lt;-s.done:<span class="cov0" title="0">
                                 return</span>
                         }
                 }()
@@ -706,7 +718,7 @@ func (s *server) startJwksRefresh(ctx context.Context) <span class="cov8" title=
                                 <span class="cov8" title="1">s.mutex.Lock()
                                 s.pubKeysJwks = keys
                                 s.mutex.Unlock()</span>
-                        case &lt;-ctx.Done():<span class="cov0" title="0">
+                        case &lt;-s.done:<span class="cov0" title="0">
                                 return</span>
                         }
                 }()
