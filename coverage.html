@@ -63,7 +63,7 @@
 				
 				<option value="file3">github.com/pantopic/mercure-lite/internal/message.go (85.7%)</option>
 				
-				<option value="file4">github.com/pantopic/mercure-lite/internal/server.go (74.3%)</option>
+				<option value="file4">github.com/pantopic/mercure-lite/internal/server.go (73.4%)</option>
 				
 				<option value="file5">github.com/pantopic/mercure-lite/internal/util.go (100.0%)</option>
 				
@@ -303,6 +303,7 @@ import (
         "bufio"
         "bytes"
         "context"
+        "crypto/ecdsa"
         "crypto/rsa"
         "crypto/x509"
         "encoding/json"
@@ -607,13 +608,27 @@ func (s *server) allSubKeys() []any <span class="cov8" title="1">{
         return append(s.subKeys, s.subKeysJwks...)
 }</span>
 
+var (
+        algECDSA  = []string{"ES256", "ES384", "ES512"}
+        algEdDSA  = []string{"EdDSA"}
+        algHMAC   = []string{"HS256", "HS384", "HS512"}
+        algRSA    = []string{"RS256", "RS384", "RS512"}
+        algRSAPSS = []string{"PS256", "PS384", "PS512"}
+)
+
 func (s *server) getJwtKeys(alg, key string) (keys []any) <span class="cov8" title="1">{
-        if strings.HasPrefix(alg, "HS") </span><span class="cov8" title="1">{
-                for _, k := range bytes.Split([]byte(key), []byte("\n")) </span><span class="cov8" title="1">{
+        if alg == "" </span><span class="cov8" title="1">{
+                return
+        }</span>
+        <span class="cov8" title="1">if slices.Contains(algHMAC, alg) </span><span class="cov8" title="1">{
+                for k := range bytes.SplitSeq([]byte(key), []byte("\n")) </span><span class="cov8" title="1">{
                         keys = append(keys, k)
                 }</span>
+                <span class="cov8" title="1">return</span>
         }
-        <span class="cov8" title="1">if strings.HasPrefix(alg, "RS") </span><span class="cov8" title="1">{
+        <span class="cov8" title="1">if slices.Contains(algECDSA, alg) ||
+                slices.Contains(algRSA, alg) ||
+                slices.Contains(algRSAPSS, alg) </span><span class="cov8" title="1">{
                 var block *pem.Block
                 rest := []byte(key)
                 var i int
@@ -629,10 +644,23 @@ func (s *server) getJwtKeys(alg, key string) (keys []any) <span class="cov8" tit
                                 log.Printf("Unable to parse key %s #%d", alg, i)
                                 return
                         }</span>
-                        <span class="cov8" title="1">keys = append(keys, pubInterface.(*rsa.PublicKey))</span>
+                        <span class="cov8" title="1">switch alg[:2] </span>{
+                        case "ES":<span class="cov8" title="1">
+                                keys = append(keys, pubInterface.(*ecdsa.PublicKey))</span>
+                        case "RS":<span class="cov8" title="1">
+                                keys = append(keys, pubInterface.(*rsa.PublicKey))</span>
+                        case "PS":<span class="cov8" title="1">
+                                keys = append(keys, pubInterface.(*rsa.PublicKey))</span>
+                        }
                 }
+                <span class="cov8" title="1">return</span>
         }
-        <span class="cov8" title="1">return</span>
+        <span class="cov0" title="0">if slices.Contains(algEdDSA, alg) </span><span class="cov0" title="0">{
+                log.Println("EdDSA key alg not supported")
+                return
+        }</span>
+        <span class="cov0" title="0">log.Printf("Unrecognized key alg: %s", alg)
+        return</span>
 }
 
 func (s *server) getJwksKeys(url string) (keys []any, maxage time.Duration) <span class="cov8" title="1">{
