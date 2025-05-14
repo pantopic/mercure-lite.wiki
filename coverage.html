@@ -63,7 +63,7 @@
 				
 				<option value="file3">github.com/pantopic/mercure-lite/internal/message.go (85.7%)</option>
 				
-				<option value="file4">github.com/pantopic/mercure-lite/internal/server.go (73.4%)</option>
+				<option value="file4">github.com/pantopic/mercure-lite/internal/server.go (73.7%)</option>
 				
 				<option value="file5">github.com/pantopic/mercure-lite/internal/util.go (100.0%)</option>
 				
@@ -358,7 +358,10 @@ func NewServer(cfg Config) *server <span class="cov8" title="1">{
 }</span>
 
 func (s *server) Start(ctx context.Context) (err error) <span class="cov8" title="1">{
-        s.ctx, s.ctxCancel = context.WithCancel(ctx)
+        if s.ctx != nil </span><span class="cov8" title="1">{
+                return
+        }</span>
+        <span class="cov8" title="1">s.ctx, s.ctxCancel = context.WithCancel(ctx)
         s.pubKeys = s.getJwtKeys(s.cfg.PUBLISHER_JWT_ALG, s.cfg.PUBLISHER_JWT_KEY)
         s.pubKeysJwks, s.pubJwksRefresh = s.getJwksKeys(s.cfg.PUBLISHER_JWKS_URL)
         if len(s.allPubKeys()) == 0 </span><span class="cov0" title="0">{
@@ -395,6 +398,7 @@ func (s *server) Stop() <span class="cov8" title="1">{
         close(s.done)
         s.server.Shutdown()
         s.ctxCancel()
+        s.ctx = nil
 }</span>
 
 func (s *server) handleFastHTTP(ctx *fasthttp.RequestCtx) <span class="cov8" title="1">{
