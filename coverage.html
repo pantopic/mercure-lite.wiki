@@ -83,27 +83,35 @@
 
 import (
         "context"
+        "log"
+        "os"
+        "os/signal"
+        "syscall"
+
         "github.com/caarlos0/env/v11"
+
         "github.com/pantopic/mercure-lite/internal"
 )
 
 func main() <span class="cov0" title="0">{
         ctx := context.Background()
-        cfg := internal.Config{
-                LISTEN:             ":8001",
-                PUBLISHER_JWT_KEY:  "SECRET",
-                PUBLISHER_JWT_ALG:  "HS256",
-                SUBSCRIBER_JWT_KEY: "SECRET",
-                SUBSCRIBER_JWT_ALG: "HS256",
-                CORS_ORIGINS:       "*",
-        }
+        cfg := internal.Config{}
         if err := env.ParseWithOptions(&amp;cfg, env.Options{
                 Prefix: "MERCURE_LITE_",
         }); err != nil </span><span class="cov0" title="0">{
                 panic(err)</span>
         }
         <span class="cov0" title="0">srv := internal.NewServer(cfg)
-        srv.Start(ctx)</span>
+        if err := srv.Start(ctx); err != nil </span><span class="cov0" title="0">{
+                log.Fatal(err)
+        }</span>
+
+        <span class="cov0" title="0">stop := make(chan os.Signal, 1)
+        signal.Notify(stop, os.Interrupt)
+        signal.Notify(stop, syscall.SIGTERM)
+        &lt;-stop
+
+        srv.Stop()</span>
 }
 </pre>
 		
@@ -362,13 +370,13 @@ func (s *server) Start(ctx context.Context) (err error) <span class="cov8" title
                 return
         }</span>
         <span class="cov8" title="1">s.ctx, s.ctxCancel = context.WithCancel(ctx)
-        s.pubKeys = s.getJwtKeys(s.cfg.PUBLISHER_JWT_ALG, s.cfg.PUBLISHER_JWT_KEY)
-        s.pubKeysJwks, s.pubJwksRefresh = s.getJwksKeys(s.cfg.PUBLISHER_JWKS_URL)
+        s.pubKeys = s.getJwtKeys(s.cfg.PUBLISHER.JWT_ALG, s.cfg.PUBLISHER.JWT_KEY)
+        s.pubKeysJwks, s.pubJwksRefresh = s.getJwksKeys(s.cfg.PUBLISHER.JWKS_URL)
         if len(s.allPubKeys()) == 0 </span><span class="cov0" title="0">{
                 return fmt.Errorf("No publish keys available")
         }</span>
-        <span class="cov8" title="1">s.subKeys = s.getJwtKeys(s.cfg.SUBSCRIBER_JWT_ALG, s.cfg.SUBSCRIBER_JWT_KEY)
-        s.subKeysJwks, s.subJwksRefresh = s.getJwksKeys(s.cfg.SUBSCRIBER_JWKS_URL)
+        <span class="cov8" title="1">s.subKeys = s.getJwtKeys(s.cfg.SUBSCRIBER.JWT_ALG, s.cfg.SUBSCRIBER.JWT_KEY)
+        s.subKeysJwks, s.subJwksRefresh = s.getJwksKeys(s.cfg.SUBSCRIBER.JWKS_URL)
         if len(s.allSubKeys()) == 0 </span><span class="cov0" title="0">{
                 return fmt.Errorf("No subscriber keys available")
         }</span>
@@ -614,10 +622,11 @@ func (s *server) allSubKeys() []any <span class="cov8" title="1">{
 
 var (
         algECDSA  = []string{"ES256", "ES384", "ES512"}
-        algEdDSA  = []string{"EdDSA"}
         algHMAC   = []string{"HS256", "HS384", "HS512"}
         algRSA    = []string{"RS256", "RS384", "RS512"}
         algRSAPSS = []string{"PS256", "PS384", "PS512"}
+
+        algEdDSA = []string{"EdDSA"}
 )
 
 func (s *server) getJwtKeys(alg, key string) (keys []any) <span class="cov8" title="1">{
@@ -720,7 +729,7 @@ func (s *server) startJwksRefresh() <span class="cov8" title="1">{
                         defer t.Stop()
                         select </span>{
                         case &lt;-t.C:<span class="cov8" title="1">
-                                keys, maxage := s.getJwksKeys(s.cfg.SUBSCRIBER_JWKS_URL)
+                                keys, maxage := s.getJwksKeys(s.cfg.SUBSCRIBER.JWKS_URL)
                                 if maxage != s.subJwksRefresh &amp;&amp; maxage &gt; 0 </span><span class="cov0" title="0">{
                                         s.subJwksRefresh = maxage
                                         t.Reset(s.subJwksRefresh)
@@ -742,7 +751,7 @@ func (s *server) startJwksRefresh() <span class="cov8" title="1">{
                         defer t.Stop()
                         select </span>{
                         case &lt;-t.C:<span class="cov8" title="1">
-                                keys, maxage := s.getJwksKeys(s.cfg.PUBLISHER_JWKS_URL)
+                                keys, maxage := s.getJwksKeys(s.cfg.PUBLISHER.JWKS_URL)
                                 if maxage != s.pubJwksRefresh &amp;&amp; maxage &gt; 0 </span><span class="cov0" title="0">{
                                         s.pubJwksRefresh = maxage
                                         t.Reset(s.pubJwksRefresh)
@@ -772,7 +781,10 @@ import (
         "github.com/pantopic/mercure-lite"
 )
 
-type Config mercurelite.Config
+type (
+        Config    = mercurelite.Config
+        ConfigJWT = mercurelite.ConfigJWT
+)
 
 func uuidv7() string <span class="cov8" title="1">{
         uuid, _ := uuid.NewV7()
