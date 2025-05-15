@@ -61,11 +61,15 @@
 				
 				<option value="file2">github.com/pantopic/mercure-lite/internal/hub.go (73.5%)</option>
 				
-				<option value="file3">github.com/pantopic/mercure-lite/internal/message.go (85.7%)</option>
+				<option value="file3">github.com/pantopic/mercure-lite/internal/jwks.go (57.6%)</option>
 				
-				<option value="file4">github.com/pantopic/mercure-lite/internal/server.go (73.5%)</option>
+				<option value="file4">github.com/pantopic/mercure-lite/internal/jwt.go (78.0%)</option>
 				
-				<option value="file5">github.com/pantopic/mercure-lite/internal/util.go (100.0%)</option>
+				<option value="file5">github.com/pantopic/mercure-lite/internal/message.go (85.7%)</option>
+				
+				<option value="file6">github.com/pantopic/mercure-lite/internal/server.go (75.5%)</option>
+				
+				<option value="file7">github.com/pantopic/mercure-lite/internal/util.go (100.0%)</option>
 				
 				</select>
 			</div>
@@ -263,6 +267,178 @@ func (h *hub) Connections() map[*connection]bool <span class="cov0" title="0">{
 		<pre class="file" id="file3" style="display: none">package internal
 
 import (
+        "encoding/json"
+        "io"
+        "log"
+        "net/http"
+        "time"
+
+        "github.com/lestrrat-go/httpcc"
+        "github.com/lestrrat-go/jwx/v2/jwk"
+)
+
+func jwksKeys(c *http.Client, url string) (keys []any, maxage time.Duration) <span class="cov8" title="1">{
+        if len(url) &gt; 0 </span><span class="cov8" title="1">{
+                resp, err := c.Get(url)
+                if err != nil </span><span class="cov0" title="0">{
+                        log.Println(err)
+                        return
+                }</span>
+                <span class="cov8" title="1">defer resp.Body.Close()
+                if resp.StatusCode != 200 </span><span class="cov0" title="0">{
+                        log.Printf("JWKS URL returned %d", resp.StatusCode)
+                        return
+                }</span>
+                <span class="cov8" title="1">var jwks = map[string][]any{}
+                body, err := io.ReadAll(resp.Body)
+                if err != nil </span><span class="cov0" title="0">{
+                        log.Println(err)
+                        return
+                }</span>
+                <span class="cov8" title="1">if err = json.Unmarshal(body, &amp;jwks); err != nil </span><span class="cov0" title="0">{
+                        log.Println(err)
+                        return
+                }</span>
+                <span class="cov8" title="1">for _, k := range jwks["keys"] </span><span class="cov8" title="1">{
+                        kjson, err := json.Marshal(k)
+                        if err != nil </span><span class="cov0" title="0">{
+                                log.Println(err)
+                                return
+                        }</span>
+                        <span class="cov8" title="1">if err := jwk.ParseRawKey(kjson, &amp;k); err != nil </span><span class="cov0" title="0">{
+                                log.Println(err)
+                                return
+                        }</span>
+                        <span class="cov8" title="1">keys = append(keys, k)</span>
+                }
+                <span class="cov8" title="1">maxage = 3600
+                directives, err := httpcc.ParseResponse(resp.Header.Get(`Cache-Control`))
+                if err != nil </span><span class="cov0" title="0">{
+                        return
+                }</span>
+                <span class="cov8" title="1">if val, present := directives.MaxAge(); present </span><span class="cov0" title="0">{
+                        maxage = time.Duration(max(int(val), 60))
+                }</span>
+        }
+        <span class="cov8" title="1">return</span>
+}
+</pre>
+		
+		<pre class="file" id="file4" style="display: none">package internal
+
+import (
+        "bytes"
+        "crypto/ecdsa"
+        "crypto/rsa"
+        "crypto/x509"
+        "encoding/pem"
+        "log"
+        "slices"
+        "strings"
+
+        "github.com/golang-jwt/jwt/v5"
+        "github.com/valyala/fasthttp"
+)
+
+var (
+        algECDSA  = []string{"ES256", "ES384", "ES512"}
+        algHMAC   = []string{"HS256", "HS384", "HS512"}
+        algRSA    = []string{"RS256", "RS384", "RS512"}
+        algRSAPSS = []string{"PS256", "PS384", "PS512"}
+
+        algEdDSA = []string{"EdDSA"}
+)
+
+func jwtKeys(alg, key string) (keys []any) <span class="cov8" title="1">{
+        if alg == "" </span><span class="cov8" title="1">{
+                return
+        }</span>
+        <span class="cov8" title="1">if slices.Contains(algHMAC, alg) </span><span class="cov8" title="1">{
+                for k := range bytes.SplitSeq([]byte(key), []byte("\n")) </span><span class="cov8" title="1">{
+                        keys = append(keys, k)
+                }</span>
+                <span class="cov8" title="1">return</span>
+        }
+        <span class="cov8" title="1">if slices.Contains(algECDSA, alg) ||
+                slices.Contains(algRSA, alg) ||
+                slices.Contains(algRSAPSS, alg) </span><span class="cov8" title="1">{
+                var block *pem.Block
+                rest := []byte(key)
+                var i int
+                for len(rest) &gt; 0 </span><span class="cov8" title="1">{
+                        i++
+                        block, rest = pem.Decode(rest)
+                        if block == nil </span><span class="cov0" title="0">{
+                                log.Printf("Unable to decode %s block #%d", alg, i)
+                                return
+                        }</span>
+                        <span class="cov8" title="1">pubInterface, err := x509.ParsePKIXPublicKey(block.Bytes)
+                        if err != nil </span><span class="cov0" title="0">{
+                                log.Printf("Unable to parse key %s #%d", alg, i)
+                                return
+                        }</span>
+                        <span class="cov8" title="1">switch alg[:2] </span>{
+                        case "ES":<span class="cov8" title="1">
+                                keys = append(keys, pubInterface.(*ecdsa.PublicKey))</span>
+                        case "RS":<span class="cov8" title="1">
+                                keys = append(keys, pubInterface.(*rsa.PublicKey))</span>
+                        case "PS":<span class="cov8" title="1">
+                                keys = append(keys, pubInterface.(*rsa.PublicKey))</span>
+                        }
+                }
+                <span class="cov8" title="1">return</span>
+        }
+        <span class="cov0" title="0">if slices.Contains(algEdDSA, alg) </span><span class="cov0" title="0">{
+                log.Println("EdDSA key alg not supported")
+                return
+        }</span>
+        <span class="cov0" title="0">log.Printf("Unrecognized key alg: %s", alg)
+        return</span>
+}
+
+type tokenClaims struct {
+        Mercure struct {
+                Publish   []string `json:"publish"`
+                Subscribe []string `json:"subscribe"`
+        } `json:"mercure"`
+        jwt.RegisteredClaims
+}
+
+func jwtTokenClaims(ctx *fasthttp.RequestCtx, keys []any) *tokenClaims <span class="cov8" title="1">{
+        tokenStr := string(ctx.Request.Header.Peek("Authorization"))
+        if parts := strings.Split(tokenStr, " "); len(parts) == 2 </span><span class="cov8" title="1">{
+                tokenStr = parts[1]
+        }</span> else<span class="cov0" title="0"> {
+                tokenStr = string(ctx.Request.Header.Cookie("mercureAuthorization"))
+        }</span>
+        <span class="cov8" title="1">if tokenStr == "" </span><span class="cov0" title="0">{
+                return nil
+        }</span>
+        <span class="cov8" title="1">claims := new(tokenClaims)
+        var token *jwt.Token
+        var err error
+        for _, k := range keys </span><span class="cov8" title="1">{
+                token, err = jwt.ParseWithClaims(tokenStr, claims, func(token *jwt.Token) (any, error) </span><span class="cov8" title="1">{
+                        return k, nil
+                }</span>)
+                <span class="cov8" title="1">if err != nil </span><span class="cov8" title="1">{
+                        continue</span>
+                }
+                <span class="cov8" title="1">if token.Valid </span><span class="cov8" title="1">{
+                        break</span>
+                }
+        }
+        <span class="cov8" title="1">if !token.Valid </span><span class="cov8" title="1">{
+                log.Printf("Invalid token: %v", err)
+                return nil
+        }</span>
+        <span class="cov8" title="1">return token.Claims.(*tokenClaims)</span>
+}
+</pre>
+		
+		<pre class="file" id="file5" style="display: none">package internal
+
+import (
         "fmt"
         "io"
 )
@@ -305,19 +481,13 @@ func (msg message) WriteTo(w io.Writer) (n int64, err error) <span class="cov8" 
 }
 </pre>
 		
-		<pre class="file" id="file4" style="display: none">package internal
+		<pre class="file" id="file6" style="display: none">package internal
 
 import (
         "bufio"
-        "bytes"
         "context"
-        "crypto/ecdsa"
-        "crypto/rsa"
-        "crypto/x509"
         "encoding/json"
-        "encoding/pem"
         "fmt"
-        "io"
         "log"
         "net/http"
         "slices"
@@ -326,9 +496,6 @@ import (
         "time"
 
         "github.com/benbjohnson/clock"
-        "github.com/golang-jwt/jwt/v5"
-        "github.com/lestrrat-go/httpcc"
-        "github.com/lestrrat-go/jwx/v2/jwk"
         "github.com/valyala/fasthttp"
         "github.com/yosida95/uritemplate"
 )
@@ -370,13 +537,13 @@ func (s *server) Start(ctx context.Context) (err error) <span class="cov8" title
                 return
         }</span>
         <span class="cov8" title="1">s.ctx, s.ctxCancel = context.WithCancel(ctx)
-        s.pubKeys = s.getJwtKeys(s.cfg.PUBLISHER.JWT_ALG, s.cfg.PUBLISHER.JWT_KEY)
-        s.pubKeysJwks, s.pubJwksRefresh = s.getJwksKeys(s.cfg.PUBLISHER.JWKS_URL)
+        s.pubKeys = jwtKeys(s.cfg.PUBLISHER.JWT_ALG, s.cfg.PUBLISHER.JWT_KEY)
+        s.pubKeysJwks, s.pubJwksRefresh = jwksKeys(s.httpClient, s.cfg.PUBLISHER.JWKS_URL)
         if len(s.allPubKeys()) == 0 </span><span class="cov0" title="0">{
                 return fmt.Errorf("No publish keys available")
         }</span>
-        <span class="cov8" title="1">s.subKeys = s.getJwtKeys(s.cfg.SUBSCRIBER.JWT_ALG, s.cfg.SUBSCRIBER.JWT_KEY)
-        s.subKeysJwks, s.subJwksRefresh = s.getJwksKeys(s.cfg.SUBSCRIBER.JWKS_URL)
+        <span class="cov8" title="1">s.subKeys = jwtKeys(s.cfg.SUBSCRIBER.JWT_ALG, s.cfg.SUBSCRIBER.JWT_KEY)
+        s.subKeysJwks, s.subJwksRefresh = jwksKeys(s.httpClient, s.cfg.SUBSCRIBER.JWKS_URL)
         if len(s.allSubKeys()) == 0 </span><span class="cov0" title="0">{
                 return fmt.Errorf("No subscriber keys available")
         }</span>
@@ -527,7 +694,7 @@ func (s *server) subscribe(ctx *fasthttp.RequestCtx) <span class="cov8" title="1
 }
 
 func (s *server) verifySubscribe(ctx *fasthttp.RequestCtx, topics []string) (res []string) <span class="cov8" title="1">{
-        claims := s.getTokenClaims(ctx, s.allSubKeys())
+        claims := jwtTokenClaims(ctx, s.allSubKeys())
         if claims == nil </span><span class="cov8" title="1">{
                 return
         }</span>
@@ -540,7 +707,7 @@ func (s *server) verifySubscribe(ctx *fasthttp.RequestCtx, topics []string) (res
 }
 
 func (s *server) verifyPublish(ctx *fasthttp.RequestCtx, topics []string) (res []string) <span class="cov8" title="1">{
-        claims := s.getTokenClaims(ctx, s.allPubKeys())
+        claims := jwtTokenClaims(ctx, s.allPubKeys())
         if claims == nil </span><span class="cov8" title="1">{
                 return
         }</span>
@@ -550,45 +717,6 @@ func (s *server) verifyPublish(ctx *fasthttp.RequestCtx, topics []string) (res [
                 }</span>
         }
         <span class="cov8" title="1">return</span>
-}
-
-type tokenClaims struct {
-        Mercure struct {
-                Publish   []string `json:"publish"`
-                Subscribe []string `json:"subscribe"`
-        } `json:"mercure"`
-        jwt.RegisteredClaims
-}
-
-func (s *server) getTokenClaims(ctx *fasthttp.RequestCtx, keys []any) *tokenClaims <span class="cov8" title="1">{
-        tokenStr := string(ctx.Request.Header.Peek("Authorization"))
-        if parts := strings.Split(tokenStr, " "); len(parts) == 2 </span><span class="cov8" title="1">{
-                tokenStr = parts[1]
-        }</span> else<span class="cov0" title="0"> {
-                tokenStr = string(ctx.Request.Header.Cookie("mercureAuthorization"))
-        }</span>
-        <span class="cov8" title="1">if tokenStr == "" </span><span class="cov0" title="0">{
-                return nil
-        }</span>
-        <span class="cov8" title="1">claims := new(tokenClaims)
-        var token *jwt.Token
-        var err error
-        for _, k := range keys </span><span class="cov8" title="1">{
-                token, err = jwt.ParseWithClaims(tokenStr, claims, func(token *jwt.Token) (any, error) </span><span class="cov8" title="1">{
-                        return k, nil
-                }</span>)
-                <span class="cov8" title="1">if err != nil </span><span class="cov8" title="1">{
-                        continue</span>
-                }
-                <span class="cov8" title="1">if token.Valid </span><span class="cov8" title="1">{
-                        break</span>
-                }
-        }
-        <span class="cov8" title="1">if !token.Valid </span><span class="cov8" title="1">{
-                log.Printf("Invalid token: %v", err)
-                return nil
-        }</span>
-        <span class="cov8" title="1">return token.Claims.(*tokenClaims)</span>
 }
 
 func (s *server) list(ctx *fasthttp.RequestCtx) <span class="cov0" title="0">{
@@ -620,108 +748,6 @@ func (s *server) allSubKeys() []any <span class="cov8" title="1">{
         return append(s.subKeys, s.subKeysJwks...)
 }</span>
 
-var (
-        algECDSA  = []string{"ES256", "ES384", "ES512"}
-        algHMAC   = []string{"HS256", "HS384", "HS512"}
-        algRSA    = []string{"RS256", "RS384", "RS512"}
-        algRSAPSS = []string{"PS256", "PS384", "PS512"}
-
-        algEdDSA = []string{"EdDSA"}
-)
-
-func (s *server) getJwtKeys(alg, key string) (keys []any) <span class="cov8" title="1">{
-        if alg == "" </span><span class="cov8" title="1">{
-                return
-        }</span>
-        <span class="cov8" title="1">if slices.Contains(algHMAC, alg) </span><span class="cov8" title="1">{
-                for k := range bytes.SplitSeq([]byte(key), []byte("\n")) </span><span class="cov8" title="1">{
-                        keys = append(keys, k)
-                }</span>
-                <span class="cov8" title="1">return</span>
-        }
-        <span class="cov8" title="1">if slices.Contains(algECDSA, alg) ||
-                slices.Contains(algRSA, alg) ||
-                slices.Contains(algRSAPSS, alg) </span><span class="cov8" title="1">{
-                var block *pem.Block
-                rest := []byte(key)
-                var i int
-                for len(rest) &gt; 0 </span><span class="cov8" title="1">{
-                        i++
-                        block, rest = pem.Decode(rest)
-                        if block == nil </span><span class="cov0" title="0">{
-                                log.Printf("Unable to decode %s block #%d", alg, i)
-                                return
-                        }</span>
-                        <span class="cov8" title="1">pubInterface, err := x509.ParsePKIXPublicKey(block.Bytes)
-                        if err != nil </span><span class="cov0" title="0">{
-                                log.Printf("Unable to parse key %s #%d", alg, i)
-                                return
-                        }</span>
-                        <span class="cov8" title="1">switch alg[:2] </span>{
-                        case "ES":<span class="cov8" title="1">
-                                keys = append(keys, pubInterface.(*ecdsa.PublicKey))</span>
-                        case "RS":<span class="cov8" title="1">
-                                keys = append(keys, pubInterface.(*rsa.PublicKey))</span>
-                        case "PS":<span class="cov8" title="1">
-                                keys = append(keys, pubInterface.(*rsa.PublicKey))</span>
-                        }
-                }
-                <span class="cov8" title="1">return</span>
-        }
-        <span class="cov0" title="0">if slices.Contains(algEdDSA, alg) </span><span class="cov0" title="0">{
-                log.Println("EdDSA key alg not supported")
-                return
-        }</span>
-        <span class="cov0" title="0">log.Printf("Unrecognized key alg: %s", alg)
-        return</span>
-}
-
-func (s *server) getJwksKeys(url string) (keys []any, maxage time.Duration) <span class="cov8" title="1">{
-        if len(url) &gt; 0 </span><span class="cov8" title="1">{
-                resp, err := s.httpClient.Get(url)
-                if err != nil </span><span class="cov0" title="0">{
-                        log.Println(err)
-                        return
-                }</span>
-                <span class="cov8" title="1">defer resp.Body.Close()
-                if resp.StatusCode != 200 </span><span class="cov0" title="0">{
-                        log.Printf("JWKS URL returned %d", resp.StatusCode)
-                        return
-                }</span>
-                <span class="cov8" title="1">var jwks = map[string][]any{}
-                body, err := io.ReadAll(resp.Body)
-                if err != nil </span><span class="cov0" title="0">{
-                        log.Println(err)
-                        return
-                }</span>
-                <span class="cov8" title="1">if err = json.Unmarshal(body, &amp;jwks); err != nil </span><span class="cov0" title="0">{
-                        log.Println(err)
-                        return
-                }</span>
-                <span class="cov8" title="1">for _, k := range jwks["keys"] </span><span class="cov8" title="1">{
-                        kjson, err := json.Marshal(k)
-                        if err != nil </span><span class="cov0" title="0">{
-                                log.Println(err)
-                                return
-                        }</span>
-                        <span class="cov8" title="1">if err := jwk.ParseRawKey(kjson, &amp;k); err != nil </span><span class="cov0" title="0">{
-                                log.Println(err)
-                                return
-                        }</span>
-                        <span class="cov8" title="1">keys = append(keys, k)</span>
-                }
-                <span class="cov8" title="1">maxage = 3600
-                directives, err := httpcc.ParseResponse(resp.Header.Get(`Cache-Control`))
-                if err != nil </span><span class="cov0" title="0">{
-                        return
-                }</span>
-                <span class="cov8" title="1">if val, present := directives.MaxAge(); present </span><span class="cov0" title="0">{
-                        maxage = time.Duration(max(int(val), 60))
-                }</span>
-        }
-        <span class="cov8" title="1">return</span>
-}
-
 func (s *server) startJwksRefresh() <span class="cov8" title="1">{
         if s.subJwksRefresh &gt; 0 </span><span class="cov8" title="1">{
                 go func() </span><span class="cov8" title="1">{
@@ -729,7 +755,7 @@ func (s *server) startJwksRefresh() <span class="cov8" title="1">{
                         defer t.Stop()
                         select </span>{
                         case &lt;-t.C:<span class="cov8" title="1">
-                                keys, maxage := s.getJwksKeys(s.cfg.SUBSCRIBER.JWKS_URL)
+                                keys, maxage := jwksKeys(s.httpClient, s.cfg.SUBSCRIBER.JWKS_URL)
                                 if maxage != s.subJwksRefresh &amp;&amp; maxage &gt; 0 </span><span class="cov0" title="0">{
                                         s.subJwksRefresh = maxage
                                         t.Reset(s.subJwksRefresh)
@@ -751,7 +777,7 @@ func (s *server) startJwksRefresh() <span class="cov8" title="1">{
                         defer t.Stop()
                         select </span>{
                         case &lt;-t.C:<span class="cov8" title="1">
-                                keys, maxage := s.getJwksKeys(s.cfg.PUBLISHER.JWKS_URL)
+                                keys, maxage := jwksKeys(s.httpClient, s.cfg.PUBLISHER.JWKS_URL)
                                 if maxage != s.pubJwksRefresh &amp;&amp; maxage &gt; 0 </span><span class="cov0" title="0">{
                                         s.pubJwksRefresh = maxage
                                         t.Reset(s.pubJwksRefresh)
@@ -770,7 +796,7 @@ func (s *server) startJwksRefresh() <span class="cov8" title="1">{
 }
 </pre>
 		
-		<pre class="file" id="file5" style="display: none">package internal
+		<pre class="file" id="file7" style="display: none">package internal
 
 import (
         "fmt"
