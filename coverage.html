@@ -3,7 +3,7 @@
 <html>
 	<head>
 		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-		<title>standalone: Go Coverage Report</title>
+		<title>loadtest: Go Coverage Report</title>
 		<style>
 			body {
 				background: black;
@@ -55,21 +55,23 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/pantopic/mercure-lite/cmd/standalone/main.go (0.0%)</option>
+				<option value="file0">github.com/pantopic/mercure-lite/cmd/loadtest/main.go (0.0%)</option>
 				
-				<option value="file1">github.com/pantopic/mercure-lite/internal/connection.go (100.0%)</option>
+				<option value="file1">github.com/pantopic/mercure-lite/cmd/standalone/main.go (0.0%)</option>
 				
-				<option value="file2">github.com/pantopic/mercure-lite/internal/hub.go (73.5%)</option>
+				<option value="file2">github.com/pantopic/mercure-lite/internal/connection.go (100.0%)</option>
 				
-				<option value="file3">github.com/pantopic/mercure-lite/internal/jwks.go (57.6%)</option>
+				<option value="file3">github.com/pantopic/mercure-lite/internal/hub.go (73.5%)</option>
 				
-				<option value="file4">github.com/pantopic/mercure-lite/internal/jwt.go (78.0%)</option>
+				<option value="file4">github.com/pantopic/mercure-lite/internal/jwks.go (57.6%)</option>
 				
-				<option value="file5">github.com/pantopic/mercure-lite/internal/message.go (85.7%)</option>
+				<option value="file5">github.com/pantopic/mercure-lite/internal/jwt.go (78.0%)</option>
 				
-				<option value="file6">github.com/pantopic/mercure-lite/internal/server.go (75.6%)</option>
+				<option value="file6">github.com/pantopic/mercure-lite/internal/message.go (85.7%)</option>
 				
-				<option value="file7">github.com/pantopic/mercure-lite/internal/util.go (100.0%)</option>
+				<option value="file7">github.com/pantopic/mercure-lite/internal/server.go (75.6%)</option>
+				
+				<option value="file8">github.com/pantopic/mercure-lite/internal/util.go (100.0%)</option>
 				
 				</select>
 			</div>
@@ -84,6 +86,164 @@
 		<div id="content">
 		
 		<pre class="file" id="file0" style="display: none">package main
+
+import (
+        "context"
+        "fmt"
+        "log"
+        "math/rand"
+        "net/http"
+        "net/url"
+        "os"
+        "strings"
+        "sync"
+        "time"
+
+        "github.com/gofrs/uuid/v5"
+        "github.com/golang-jwt/jwt/v5"
+        "github.com/r3labs/sse"
+)
+
+var (
+        ctx    = context.Background()
+        client = &amp;http.Client{Timeout: time.Second}
+        parity = os.Getenv("MERCURE_LITE_PARITY")
+        target = "http://localhost:8001"
+
+        pubKeyHS256 = `512caae005bf589fb4d7728301205db273d55aa5030a2ab6e2acb2955063b6f1`
+        subKeyHS256 = `56500e38ddc0360f0525d7545ba708d1b873aedcc2c5caca1c8077f398b2d409`
+
+        subs = 256
+        n    = 10000
+        c    = 16
+
+        wgPub sync.WaitGroup
+        wgSub sync.WaitGroup
+        err   error
+)
+
+func main() <span class="cov0" title="0">{
+        var cancel context.CancelFunc
+        ctx, cancel = context.WithCancel(ctx)
+
+        var (
+                publishers  []*publisher
+                subscribers []*subscriber
+                topics      = make([]string, subs)
+        )
+
+        wgSub.Add(subs)
+        log.Printf("Starting %d subscribers", subs)
+        for i := range subs </span><span class="cov0" title="0">{
+                topics[i] = uuidv4()
+                token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+                        "mercure": map[string]any{
+                                "subscribe": []string{topics[i]},
+                        },
+                }).SignedString([]byte(subKeyHS256))
+                if err != nil </span><span class="cov0" title="0">{
+                        log.Fatal(err)
+                }</span>
+                <span class="cov0" title="0">s := new(subscriber)
+                subscribers = append(subscribers, s)
+                s.Start(token, []string{topics[i]})</span>
+        }
+        <span class="cov0" title="0">wgPub.Add(c)
+        log.Printf("Starting %d publishers", c)
+        token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+                "mercure": map[string]any{
+                        "publish": []string{"*"},
+                },
+        }).SignedString([]byte(pubKeyHS256))
+        if err != nil </span><span class="cov0" title="0">{
+                log.Fatal(err)
+        }</span>
+        <span class="cov0" title="0">var jobs = make(chan string, c)
+        start := time.Now()
+        for range c </span><span class="cov0" title="0">{
+                p := new(publisher)
+                p.Start(jobs, token)
+                publishers = append(publishers, p)
+        }</span>
+        <span class="cov0" title="0">log.Printf("Sending %d messages", n)
+        for range n </span><span class="cov0" title="0">{
+                jobs &lt;- topics[rand.Intn(subs)]
+        }</span>
+
+        // Close publishers
+        <span class="cov0" title="0">close(jobs)
+        wgPub.Wait()
+        var sent int
+        for _, p := range publishers </span><span class="cov0" title="0">{
+                sent += p.sent
+        }</span>
+
+        // Close subscribers
+        <span class="cov0" title="0">cancel()
+        wgSub.Wait()
+        var received int
+        for _, s := range subscribers </span><span class="cov0" title="0">{
+                received += s.received
+        }</span>
+
+        // Print results
+        <span class="cov0" title="0">log.Printf("%d sent, %d received in %v", sent, received, time.Since(start))</span>
+}
+
+type subscriber struct {
+        received int
+}
+
+func (w *subscriber) Start(token string, topics []string) <span class="cov0" title="0">{
+        events := make(chan *sse.Event)
+        sseClient := sse.NewClient(target + "/.well-known/mercure?topic=" + strings.Join(topics, "&amp;topic="))
+        sseClient.Headers["Authorization"] = "Bearer " + token
+        if err := sseClient.SubscribeChanRawWithContext(ctx, events); err != nil </span><span class="cov0" title="0">{
+                log.Fatal(err)
+        }</span>
+        <span class="cov0" title="0">go func() </span><span class="cov0" title="0">{
+                defer wgSub.Done()
+                for </span><span class="cov0" title="0">{
+                        select </span>{
+                        case &lt;-events:<span class="cov0" title="0">
+                                w.received++</span>
+                        case &lt;-ctx.Done():<span class="cov0" title="0">
+                                return</span>
+                        }
+                }
+        }()
+}
+
+type publisher struct {
+        sent int
+}
+
+func (w *publisher) Start(topics chan string, token string) <span class="cov0" title="0">{
+        go func() </span><span class="cov0" title="0">{
+                defer wgPub.Done()
+                for topic := range topics </span><span class="cov0" title="0">{
+                        req, _ := http.NewRequest("POST", target+"/.well-known/mercure", strings.NewReader(url.Values{
+                                "data":  {"test-data"},
+                                "topic": {topic},
+                        }.Encode()))
+                        req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
+                        req.Header.Add("Authorization", "Bearer "+token)
+                        _, err := client.Do(req)
+                        if err != nil </span><span class="cov0" title="0">{
+                                log.Fatalf("Publish error: %v", err)
+                        }</span>
+                        <span class="cov0" title="0">w.sent++</span>
+                }
+        }()
+}
+
+func uuidv4() string <span class="cov0" title="0">{
+        uuid, _ := uuid.NewV4()
+        return fmt.Sprintf("urn:uuid:%s", uuid)
+}</span>
+</pre>
+		
+		<pre class="file" id="file1" style="display: none">package main
 
 import (
         "context"
@@ -119,7 +279,7 @@ func main() <span class="cov0" title="0">{
 }
 </pre>
 		
-		<pre class="file" id="file1" style="display: none">package internal
+		<pre class="file" id="file2" style="display: none">package internal
 
 import (
         "encoding/json"
@@ -142,7 +302,7 @@ type connection struct {
         closed bool
 }
 
-func (c connection) Broadcast(h Hub, active bool) <span class="cov8" title="1">{
+func (c connection) Announce(h Hub, active bool) <span class="cov8" title="1">{
         for _, topic := range c.topics </span><span class="cov8" title="1">{
                 b, _ := json.Marshal(c.toSubscription(topic, active))
                 h.Broadcast(newMessage(
@@ -165,7 +325,7 @@ func (c connection) toSubscription(topic string, active bool) subscription <span
 }</span>
 </pre>
 		
-		<pre class="file" id="file2" style="display: none">package internal
+		<pre class="file" id="file3" style="display: none">package internal
 
 import (
         "context"
@@ -264,7 +424,7 @@ func (h *hub) Connections() map[*connection]bool <span class="cov0" title="0">{
 }
 </pre>
 		
-		<pre class="file" id="file3" style="display: none">package internal
+		<pre class="file" id="file4" style="display: none">package internal
 
 import (
         "encoding/json"
@@ -324,7 +484,7 @@ func jwksKeys(c *http.Client, url string) (keys []any, maxage time.Duration) <sp
 }
 </pre>
 		
-		<pre class="file" id="file4" style="display: none">package internal
+		<pre class="file" id="file5" style="display: none">package internal
 
 import (
         "bytes"
@@ -436,7 +596,7 @@ func jwtTokenClaims(ctx *fasthttp.RequestCtx, keys []any) *tokenClaims <span cla
 }
 </pre>
 		
-		<pre class="file" id="file5" style="display: none">package internal
+		<pre class="file" id="file6" style="display: none">package internal
 
 import (
         "fmt"
@@ -481,7 +641,7 @@ func (msg message) WriteTo(w io.Writer) (n int64, err error) <span class="cov8" 
 }
 </pre>
 		
-		<pre class="file" id="file6" style="display: none">package internal
+		<pre class="file" id="file7" style="display: none">package internal
 
 import (
         "bufio"
@@ -657,11 +817,11 @@ func (s *server) subscribe(ctx *fasthttp.RequestCtx) <span class="cov8" title="1
         ctx.Response.Header.Set("Access-Control-Allow-Headers", "Cache-Control")
         ctx.Response.Header.Set("Access-Control-Allow-Credentials", "true")
         conn := newConnection(topics)
-        conn.Broadcast(s.hub, true)
+        conn.Announce(s.hub, true)
         s.hub.Register(conn)
         ctx.SetBodyStreamWriter(fasthttp.StreamWriter(func(w *bufio.Writer) </span><span class="cov8" title="1">{
                 defer s.hub.Unregister(conn)
-                defer conn.Broadcast(s.hub, false)
+                defer conn.Announce(s.hub, false)
                 w.Write([]byte(":\n"))
                 if err := w.Flush(); err != nil </span><span class="cov0" title="0">{
                         return
@@ -797,7 +957,7 @@ func (s *server) startJwksRefresh() <span class="cov8" title="1">{
 }
 </pre>
 		
-		<pre class="file" id="file7" style="display: none">package internal
+		<pre class="file" id="file8" style="display: none">package internal
 
 import (
         "fmt"
