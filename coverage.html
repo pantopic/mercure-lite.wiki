@@ -67,7 +67,7 @@
 				
 				<option value="file5">github.com/pantopic/mercure-lite/internal/message.go (85.7%)</option>
 				
-				<option value="file6">github.com/pantopic/mercure-lite/internal/server.go (75.5%)</option>
+				<option value="file6">github.com/pantopic/mercure-lite/internal/server.go (75.6%)</option>
 				
 				<option value="file7">github.com/pantopic/mercure-lite/internal/util.go (100.0%)</option>
 				
@@ -711,8 +711,9 @@ func (s *server) verifyPublish(ctx *fasthttp.RequestCtx, topics []string) (res [
         if claims == nil </span><span class="cov8" title="1">{
                 return
         }</span>
-        <span class="cov8" title="1">for _, t := range topics </span><span class="cov8" title="1">{
-                if slices.Contains(claims.Mercure.Publish, t) </span><span class="cov8" title="1">{
+        <span class="cov8" title="1">all := slices.Contains(claims.Mercure.Publish, "*")
+        for _, t := range topics </span><span class="cov8" title="1">{
+                if all || slices.Contains(claims.Mercure.Publish, t) </span><span class="cov8" title="1">{
                         res = append(res, t)
                 }</span>
         }
