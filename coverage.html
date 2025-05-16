@@ -61,7 +61,7 @@
 				
 				<option value="file2">github.com/pantopic/mercure-lite/internal/connection.go (100.0%)</option>
 				
-				<option value="file3">github.com/pantopic/mercure-lite/internal/hub.go (73.5%)</option>
+				<option value="file3">github.com/pantopic/mercure-lite/internal/hub.go (91.2%)</option>
 				
 				<option value="file4">github.com/pantopic/mercure-lite/internal/jwks.go (57.6%)</option>
 				
@@ -69,7 +69,7 @@
 				
 				<option value="file6">github.com/pantopic/mercure-lite/internal/message.go (85.7%)</option>
 				
-				<option value="file7">github.com/pantopic/mercure-lite/internal/server.go (75.6%)</option>
+				<option value="file7">github.com/pantopic/mercure-lite/internal/server.go (82.6%)</option>
 				
 				<option value="file8">github.com/pantopic/mercure-lite/internal/util.go (100.0%)</option>
 				
@@ -108,10 +108,10 @@ var (
         ctx    = context.Background()
         client = &amp;http.Client{Timeout: time.Second}
         target = flag.String("target", "http://localhost:8001", "Target")
+        parity = flag.Bool("parity", false, "Parity target")
         subs   = flag.Int("s", 256, "Number of concurrent subscribers")
         pubs   = flag.Int("c", 16, "Number of concurrent publishers")
         msgs   = flag.Int("n", 10000, "Number of requests")
-        parity = flag.Bool("parity", false, "Parity")
 
         pubKeyHS256 = `512caae005bf589fb4d7728301205db273d55aa5030a2ab6e2acb2955063b6f1`
         subKeyHS256 = `56500e38ddc0360f0525d7545ba708d1b873aedcc2c5caca1c8077f398b2d409`
@@ -337,27 +337,28 @@ import (
 
 type Hub interface {
         Run(context.Context)
-        Broadcast(message)
         Register(*connection)
         Unregister(*connection)
+        Broadcast(message)
         Connections() map[*connection]bool
 }
 
 func newHub() *hub <span class="cov8" title="1">{
         return &amp;hub{
                 subscriptions: make(map[string]map[*connection]bool),
-                broadcast:     make(chan message),
                 register:      make(chan *connection),
                 unregister:    make(chan *connection),
+                broadcast:     make(chan message),
         }
 }</span>
 
 type hub struct {
-        mutex         sync.RWMutex
         subscriptions map[string]map[*connection]bool
-        broadcast     chan message
         register      chan *connection
         unregister    chan *connection
+        broadcast     chan message
+
+        mutex sync.RWMutex
 }
 
 func (h *hub) Run(ctx context.Context) <span class="cov8" title="1">{
@@ -415,13 +416,13 @@ func (h *hub) Unregister(conn *connection) <span class="cov8" title="1">{
         h.unregister &lt;- conn
 }</span>
 
-func (h *hub) Connections() map[*connection]bool <span class="cov0" title="0">{
+func (h *hub) Connections() map[*connection]bool <span class="cov8" title="1">{
         m2 := make(map[*connection]bool)
         h.mutex.RLock()
-        for _, m := range h.subscriptions </span><span class="cov0" title="0">{
+        for _, m := range h.subscriptions </span><span class="cov8" title="1">{
                 maps.Copy(m2, m)
         }</span>
-        <span class="cov0" title="0">h.mutex.RUnlock()
+        <span class="cov8" title="1">h.mutex.RUnlock()
         return m2</span>
 }
 </pre>
@@ -719,18 +720,18 @@ func (s *server) Start(ctx context.Context) (err error) <span class="cov8" title
                 log.Printf("Listening on %s", s.cfg.LISTEN)
                 if err := s.server.ListenAndServe(s.cfg.LISTEN); err != nil </span><span class="cov0" title="0">{
                         log.Fatalf("Error in ListenAndServe: %s", err)
-                        s.Stop()
                 }</span>
         }()
         <span class="cov8" title="1">go func() </span><span class="cov8" title="1">{
                 select </span>{
-                case &lt;-ctx.Done():<span class="cov0" title="0">
+                case &lt;-ctx.Done():<span class="cov8" title="1">
                         s.Stop()</span>
                 case &lt;-s.done:<span class="cov8" title="1"></span>
                 }
         }()
         <span class="cov8" title="1">return nil</span>
 }
+
 func (s *server) Stop() <span class="cov8" title="1">{
         close(s.done)
         s.server.Shutdown()
@@ -759,9 +760,9 @@ func (s *server) handleFastHTTP(ctx *fasthttp.RequestCtx) <span class="cov8" tit
                 default:<span class="cov0" title="0">
                         ctx.SetStatusCode(405)</span>
                 }
-        case "/.well-known/mercure/subscriptions":<span class="cov0" title="0">
+        case "/.well-known/mercure/subscriptions":<span class="cov8" title="1">
                 switch strings.ToUpper(string(ctx.Method())) </span>{
-                case "GET":<span class="cov0" title="0">
+                case "GET":<span class="cov8" title="1">
                         s.list(ctx)</span>
                 default:<span class="cov0" title="0">
                         ctx.SetStatusCode(405)</span>
@@ -882,7 +883,7 @@ func (s *server) verifyPublish(ctx *fasthttp.RequestCtx, topics []string) (res [
         <span class="cov8" title="1">return</span>
 }
 
-func (s *server) list(ctx *fasthttp.RequestCtx) <span class="cov0" title="0">{
+func (s *server) list(ctx *fasthttp.RequestCtx) <span class="cov8" title="1">{
         ctx.SetContentType("application/ld+json")
         list := subscriptionList{
                 Context:     "github.com/pantopic/mercure-lite",
@@ -890,12 +891,12 @@ func (s *server) list(ctx *fasthttp.RequestCtx) <span class="cov0" title="0">{
                 Type:        "Subscriptions",
                 LastEventID: uuidv7(),
         }
-        for c := range s.hub.Connections() </span><span class="cov0" title="0">{
-                for _, topic := range c.topics </span><span class="cov0" title="0">{
+        for c := range s.hub.Connections() </span><span class="cov8" title="1">{
+                for _, topic := range c.topics </span><span class="cov8" title="1">{
                         list.Subscriptions = append(list.Subscriptions, c.toSubscription(topic, true))
                 }</span>
         }
-        <span class="cov0" title="0">b, _ := json.Marshal(list)
+        <span class="cov8" title="1">b, _ := json.Marshal(list)
         ctx.Write(b)</span>
 }
 
