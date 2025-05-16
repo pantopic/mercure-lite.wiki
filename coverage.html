@@ -89,12 +89,12 @@
 
 import (
         "context"
+        "flag"
         "fmt"
         "log"
         "math/rand"
         "net/http"
         "net/url"
-        "os"
         "strings"
         "sync"
         "time"
@@ -107,15 +107,14 @@ import (
 var (
         ctx    = context.Background()
         client = &amp;http.Client{Timeout: time.Second}
-        parity = os.Getenv("MERCURE_LITE_PARITY")
-        target = "http://localhost:8001"
+        target = flag.String("target", "http://localhost:8001", "Target")
+        subs   = flag.Int("s", 256, "Number of concurrent subscribers")
+        pubs   = flag.Int("c", 16, "Number of concurrent publishers")
+        msgs   = flag.Int("n", 10000, "Number of requests")
+        parity = flag.Bool("parity", false, "Parity")
 
         pubKeyHS256 = `512caae005bf589fb4d7728301205db273d55aa5030a2ab6e2acb2955063b6f1`
         subKeyHS256 = `56500e38ddc0360f0525d7545ba708d1b873aedcc2c5caca1c8077f398b2d409`
-
-        subs = 256
-        n    = 10000
-        c    = 16
 
         wgPub sync.WaitGroup
         wgSub sync.WaitGroup
@@ -123,18 +122,21 @@ var (
 )
 
 func main() <span class="cov0" title="0">{
-        var cancel context.CancelFunc
-        ctx, cancel = context.WithCancel(ctx)
-
-        var (
+        flag.Parse()
+        if *parity </span><span class="cov0" title="0">{
+                *target = "http://localhost:8002"
+        }</span>
+        <span class="cov0" title="0">var (
+                cancel      context.CancelFunc
                 publishers  []*publisher
                 subscribers []*subscriber
-                topics      = make([]string, subs)
+                topics      = make([]string, *subs)
         )
+        ctx, cancel = context.WithCancel(ctx)
 
-        wgSub.Add(subs)
-        log.Printf("Starting %d subscribers", subs)
-        for i := range subs </span><span class="cov0" title="0">{
+        wgSub.Add(*subs)
+        log.Printf("Starting %d subscribers", *subs)
+        for i := range *subs </span><span class="cov0" title="0">{
                 topics[i] = uuidv4()
                 token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
                         "mercure": map[string]any{
@@ -148,8 +150,8 @@ func main() <span class="cov0" title="0">{
                 subscribers = append(subscribers, s)
                 s.Start(token, []string{topics[i]})</span>
         }
-        <span class="cov0" title="0">wgPub.Add(c)
-        log.Printf("Starting %d publishers", c)
+        <span class="cov0" title="0">wgPub.Add(*pubs)
+        log.Printf("Starting %d publishers", *pubs)
         token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
                 "mercure": map[string]any{
                         "publish": []string{"*"},
@@ -158,16 +160,16 @@ func main() <span class="cov0" title="0">{
         if err != nil </span><span class="cov0" title="0">{
                 log.Fatal(err)
         }</span>
-        <span class="cov0" title="0">var jobs = make(chan string, c)
+        <span class="cov0" title="0">var jobs = make(chan string, *pubs)
         start := time.Now()
-        for range c </span><span class="cov0" title="0">{
+        for range *pubs </span><span class="cov0" title="0">{
                 p := new(publisher)
                 p.Start(jobs, token)
                 publishers = append(publishers, p)
         }</span>
-        <span class="cov0" title="0">log.Printf("Sending %d messages", n)
-        for range n </span><span class="cov0" title="0">{
-                jobs &lt;- topics[rand.Intn(subs)]
+        <span class="cov0" title="0">log.Printf("Sending %d messages", *msgs)
+        for range *msgs </span><span class="cov0" title="0">{
+                jobs &lt;- topics[rand.Intn(*subs)]
         }</span>
 
         // Close publishers
@@ -196,7 +198,7 @@ type subscriber struct {
 
 func (w *subscriber) Start(token string, topics []string) <span class="cov0" title="0">{
         events := make(chan *sse.Event)
-        sseClient := sse.NewClient(target + "/.well-known/mercure?topic=" + strings.Join(topics, "&amp;topic="))
+        sseClient := sse.NewClient(*target + "/.well-known/mercure?topic=" + strings.Join(topics, "&amp;topic="))
         sseClient.Headers["Authorization"] = "Bearer " + token
         if err := sseClient.SubscribeChanRawWithContext(ctx, events); err != nil </span><span class="cov0" title="0">{
                 log.Fatal(err)
@@ -222,7 +224,7 @@ func (w *publisher) Start(topics chan string, token string) <span class="cov0" t
         go func() </span><span class="cov0" title="0">{
                 defer wgPub.Done()
                 for topic := range topics </span><span class="cov0" title="0">{
-                        req, _ := http.NewRequest("POST", target+"/.well-known/mercure", strings.NewReader(url.Values{
+                        req, _ := http.NewRequest("POST", *target+"/.well-known/mercure", strings.NewReader(url.Values{
                                 "data":  {"test-data"},
                                 "topic": {topic},
                         }.Encode()))
