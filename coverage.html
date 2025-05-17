@@ -67,7 +67,7 @@
 				
 				<option value="file5">github.com/pantopic/mercure-lite/internal/metrics.go (91.9%)</option>
 				
-				<option value="file6">github.com/pantopic/mercure-lite/internal/server.go (83.8%)</option>
+				<option value="file6">github.com/pantopic/mercure-lite/internal/server.go (83.3%)</option>
 				
 				<option value="file7">github.com/pantopic/mercure-lite/internal/util.go (100.0%)</option>
 				
@@ -731,9 +731,7 @@ func (s *server) publish(ctx *fasthttp.RequestCtx) <span class="cov8" title="1">
         <span class="cov8" title="1">s.hub.Broadcast(msg)
         ctx.SetContentType("application/ld+json")
         ctx.Write([]byte(msg.ID))
-        if s.metrics != nil </span><span class="cov8" title="1">{
-                s.metrics.Publish()
-        }</span>
+        s.metrics.Publish()</span>
 }
 
 func (s *server) options(ctx *fasthttp.RequestCtx) <span class="cov0" title="0">{
@@ -773,13 +771,9 @@ func (s *server) subscribe(ctx *fasthttp.RequestCtx) <span class="cov8" title="1
         ctx.SetBodyStreamWriter(fasthttp.StreamWriter(func(w *bufio.Writer) </span><span class="cov8" title="1">{
                 defer s.hub.Unregister(conn)
                 defer conn.Announce(s.hub, false)
-                defer func() </span><span class="cov8" title="1">{
-                        if s.metrics != nil </span><span class="cov8" title="1">{
-                                s.metrics.Disconnect()
-                                s.metrics.Unsubscribe(len(conn.topics))
-                        }</span>
-                }()
-                <span class="cov8" title="1">w.Write([]byte(":\n"))
+                defer s.metrics.Disconnect()
+                defer s.metrics.Unsubscribe(len(conn.topics))
+                w.Write([]byte(":\n"))
                 if err := w.Flush(); err != nil </span><span class="cov0" title="0">{
                         return
                 }</span>
@@ -800,9 +794,7 @@ func (s *server) subscribe(ctx *fasthttp.RequestCtx) <span class="cov8" title="1
                                         return
                                 }</span>
                                 <span class="cov8" title="1">last = msg.ID
-                                if s.metrics != nil </span><span class="cov8" title="1">{
-                                        s.metrics.Send()
-                                }</span>
+                                s.metrics.Send()</span>
                         case &lt;-pinger.C:<span class="cov8" title="1">
                                 w.Write([]byte(":\n"))
                                 if err := w.Flush(); err != nil </span><span class="cov8" title="1">{
@@ -811,10 +803,8 @@ func (s *server) subscribe(ctx *fasthttp.RequestCtx) <span class="cov8" title="1
                         }
                 }
         }))
-        <span class="cov8" title="1">if s.metrics != nil </span><span class="cov8" title="1">{
-                s.metrics.Connect()
-                s.metrics.Subscribe(len(conn.topics))
-        }</span>
+        <span class="cov8" title="1">s.metrics.Connect()
+        s.metrics.Subscribe(len(conn.topics))</span>
 }
 
 func (s *server) verifySubscribe(ctx *fasthttp.RequestCtx, topics []string) (res []string) <span class="cov8" title="1">{
