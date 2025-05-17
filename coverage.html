@@ -59,7 +59,7 @@
 				
 				<option value="file1">github.com/pantopic/mercure-lite/internal/hub.go (93.8%)</option>
 				
-				<option value="file2">github.com/pantopic/mercure-lite/internal/jwks.go (57.6%)</option>
+				<option value="file2">github.com/pantopic/mercure-lite/internal/jwks.go (69.7%)</option>
 				
 				<option value="file3">github.com/pantopic/mercure-lite/internal/jwt.go (78.4%)</option>
 				
@@ -67,7 +67,7 @@
 				
 				<option value="file5">github.com/pantopic/mercure-lite/internal/metrics.go (91.9%)</option>
 				
-				<option value="file6">github.com/pantopic/mercure-lite/internal/server.go (86.8%)</option>
+				<option value="file6">github.com/pantopic/mercure-lite/internal/server.go (94.4%)</option>
 				
 				<option value="file7">github.com/pantopic/mercure-lite/internal/util.go (100.0%)</option>
 				
@@ -269,7 +269,7 @@ func jwksKeys(c *http.Client, url string) (keys []any, maxage time.Duration) <sp
                         log.Println(err)
                         return
                 }</span>
-                <span class="cov8" title="1">if err = json.Unmarshal(body, &amp;jwks); err != nil </span><span class="cov0" title="0">{
+                <span class="cov8" title="1">if err = json.Unmarshal(body, &amp;jwks); err != nil </span><span class="cov8" title="1">{
                         log.Println(err)
                         return
                 }</span>
@@ -285,14 +285,14 @@ func jwksKeys(c *http.Client, url string) (keys []any, maxage time.Duration) <sp
                         }</span>
                         <span class="cov8" title="1">keys = append(keys, k)</span>
                 }
-                <span class="cov8" title="1">maxage = 3600
+                <span class="cov8" title="1">maxage = 3600 * time.Second
                 directives, err := httpcc.ParseResponse(resp.Header.Get(`Cache-Control`))
-                if err != nil </span><span class="cov0" title="0">{
-                        return
-                }</span>
-                <span class="cov8" title="1">if val, present := directives.MaxAge(); present </span><span class="cov0" title="0">{
-                        maxage = time.Duration(max(int(val), 60))
-                }</span>
+                if err == nil </span><span class="cov8" title="1">{
+                        val, present := directives.MaxAge()
+                        if present </span><span class="cov8" title="1">{
+                                maxage = time.Duration(max(int(val), 60)) * time.Second
+                        }</span>
+                }
         }
         <span class="cov8" title="1">return</span>
 }
@@ -651,12 +651,12 @@ func (s *server) Start(ctx context.Context) (err error) <span class="cov8" title
         <span class="cov8" title="1">s.ctx, s.ctxCancel = context.WithCancel(ctx)
         s.pubKeys = jwtKeys(s.cfg.PUBLISHER.JWT_ALG, s.cfg.PUBLISHER.JWT_KEY)
         s.pubKeysJwks, s.pubJwksRefresh = jwksKeys(s.httpClient, s.cfg.PUBLISHER.JWKS_URL)
-        if len(s.allPubKeys()) == 0 </span><span class="cov0" title="0">{
+        if len(s.allPubKeys()) == 0 </span><span class="cov8" title="1">{
                 return fmt.Errorf("No publish keys available")
         }</span>
         <span class="cov8" title="1">s.subKeys = jwtKeys(s.cfg.SUBSCRIBER.JWT_ALG, s.cfg.SUBSCRIBER.JWT_KEY)
         s.subKeysJwks, s.subJwksRefresh = jwksKeys(s.httpClient, s.cfg.SUBSCRIBER.JWKS_URL)
-        if len(s.allSubKeys()) == 0 </span><span class="cov0" title="0">{
+        if len(s.allSubKeys()) == 0 </span><span class="cov8" title="1">{
                 return fmt.Errorf("No subscriber keys available")
         }</span>
         <span class="cov8" title="1">s.done = make(chan bool)
@@ -683,14 +683,17 @@ func (s *server) Start(ctx context.Context) (err error) <span class="cov8" title
 }
 
 func (s *server) Stop() <span class="cov8" title="1">{
-        close(s.done)
+        if s.ctx == nil </span><span class="cov8" title="1">{
+                return
+        }</span>
+        <span class="cov8" title="1">close(s.done)
         timeout, cancel := context.WithTimeout(s.ctx, time.Second)
         defer cancel()
         s.server.ShutdownWithContext(timeout)
         s.metrics.Stop()
         s.ctxCancel()
-        s.ctx = nil
-}</span>
+        s.ctx = nil</span>
+}
 
 func (s *server) handleFastHTTP(ctx *fasthttp.RequestCtx) <span class="cov8" title="1">{
         var (
@@ -710,17 +713,17 @@ func (s *server) handleFastHTTP(ctx *fasthttp.RequestCtx) <span class="cov8" tit
                         s.options(ctx)</span>
                 case "GET":<span class="cov8" title="1">
                         s.subscribe(ctx)</span>
-                default:<span class="cov0" title="0">
+                default:<span class="cov8" title="1">
                         ctx.SetStatusCode(405)</span>
                 }
         case "/.well-known/mercure/subscriptions":<span class="cov8" title="1">
                 switch strings.ToUpper(string(ctx.Method())) </span>{
                 case "GET":<span class="cov8" title="1">
                         s.list(ctx)</span>
-                default:<span class="cov0" title="0">
+                default:<span class="cov8" title="1">
                         ctx.SetStatusCode(405)</span>
                 }
-        default:<span class="cov0" title="0">
+        default:<span class="cov8" title="1">
                 ctx.SetStatusCode(404)</span>
         }
 }
@@ -886,21 +889,23 @@ func (s *server) startJwksRefresh() <span class="cov8" title="1">{
                 go func() </span><span class="cov8" title="1">{
                         t := s.clock.Ticker(s.subJwksRefresh)
                         defer t.Stop()
-                        select </span>{
-                        case &lt;-t.C:<span class="cov8" title="1">
-                                keys, maxage := jwksKeys(s.httpClient, s.cfg.SUBSCRIBER.JWKS_URL)
-                                if maxage != s.subJwksRefresh &amp;&amp; maxage &gt; 0 </span><span class="cov0" title="0">{
-                                        s.subJwksRefresh = maxage
-                                        t.Reset(s.subJwksRefresh)
-                                }</span>
-                                <span class="cov8" title="1">if len(keys) &lt; 1 </span><span class="cov0" title="0">{
-                                        break</span>
+                        for </span><span class="cov8" title="1">{
+                                select </span>{
+                                case &lt;-t.C:<span class="cov8" title="1">
+                                        keys, maxage := jwksKeys(s.httpClient, s.cfg.SUBSCRIBER.JWKS_URL)
+                                        if maxage != s.subJwksRefresh &amp;&amp; maxage &gt; 0 </span><span class="cov8" title="1">{
+                                                s.subJwksRefresh = maxage
+                                                t.Reset(s.subJwksRefresh)
+                                        }</span>
+                                        <span class="cov8" title="1">if len(keys) &lt; 1 </span><span class="cov8" title="1">{
+                                                break</span>
+                                        }
+                                        <span class="cov8" title="1">s.mutex.Lock()
+                                        s.subKeysJwks = keys
+                                        s.mutex.Unlock()</span>
+                                case &lt;-s.done:<span class="cov8" title="1">
+                                        return</span>
                                 }
-                                <span class="cov8" title="1">s.mutex.Lock()
-                                s.subKeysJwks = keys
-                                s.mutex.Unlock()</span>
-                        case &lt;-s.done:<span class="cov0" title="0">
-                                return</span>
                         }
                 }()
         }
@@ -908,21 +913,23 @@ func (s *server) startJwksRefresh() <span class="cov8" title="1">{
                 go func() </span><span class="cov8" title="1">{
                         t := s.clock.Ticker(s.pubJwksRefresh)
                         defer t.Stop()
-                        select </span>{
-                        case &lt;-t.C:<span class="cov8" title="1">
-                                keys, maxage := jwksKeys(s.httpClient, s.cfg.PUBLISHER.JWKS_URL)
-                                if maxage != s.pubJwksRefresh &amp;&amp; maxage &gt; 0 </span><span class="cov0" title="0">{
-                                        s.pubJwksRefresh = maxage
-                                        t.Reset(s.pubJwksRefresh)
-                                }</span>
-                                <span class="cov8" title="1">if len(keys) &lt; 1 </span><span class="cov0" title="0">{
-                                        break</span>
+                        for </span><span class="cov8" title="1">{
+                                select </span>{
+                                case &lt;-t.C:<span class="cov8" title="1">
+                                        keys, maxage := jwksKeys(s.httpClient, s.cfg.PUBLISHER.JWKS_URL)
+                                        if maxage != s.pubJwksRefresh &amp;&amp; maxage &gt; 0 </span><span class="cov8" title="1">{
+                                                s.pubJwksRefresh = maxage
+                                                t.Reset(s.pubJwksRefresh)
+                                        }</span>
+                                        <span class="cov8" title="1">if len(keys) &lt; 1 </span><span class="cov8" title="1">{
+                                                break</span>
+                                        }
+                                        <span class="cov8" title="1">s.mutex.Lock()
+                                        s.pubKeysJwks = keys
+                                        s.mutex.Unlock()</span>
+                                case &lt;-s.done:<span class="cov8" title="1">
+                                        return</span>
                                 }
-                                <span class="cov8" title="1">s.mutex.Lock()
-                                s.pubKeysJwks = keys
-                                s.mutex.Unlock()</span>
-                        case &lt;-s.done:<span class="cov0" title="0">
-                                return</span>
                         }
                 }()
         }
