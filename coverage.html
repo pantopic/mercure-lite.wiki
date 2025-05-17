@@ -67,7 +67,7 @@
 				
 				<option value="file5">github.com/pantopic/mercure-lite/internal/metrics.go (91.9%)</option>
 				
-				<option value="file6">github.com/pantopic/mercure-lite/internal/server.go (83.6%)</option>
+				<option value="file6">github.com/pantopic/mercure-lite/internal/server.go (83.8%)</option>
 				
 				<option value="file7">github.com/pantopic/mercure-lite/internal/util.go (100.0%)</option>
 				
@@ -676,7 +676,9 @@ func (s *server) Start(ctx context.Context) (err error) <span class="cov8" title
 
 func (s *server) Stop() <span class="cov8" title="1">{
         close(s.done)
-        s.server.Shutdown()
+        timeout, cancel := context.WithTimeout(s.ctx, time.Second)
+        defer cancel()
+        s.server.ShutdownWithContext(timeout)
         s.metrics.Stop()
         s.ctxCancel()
         s.ctx = nil
