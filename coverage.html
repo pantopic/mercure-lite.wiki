@@ -65,9 +65,9 @@
 				
 				<option value="file4">github.com/pantopic/mercure-lite/internal/message.go (85.7%)</option>
 				
-				<option value="file5">github.com/pantopic/mercure-lite/internal/metrics.go (8.3%)</option>
+				<option value="file5">github.com/pantopic/mercure-lite/internal/metrics.go (91.9%)</option>
 				
-				<option value="file6">github.com/pantopic/mercure-lite/internal/server.go (80.1%)</option>
+				<option value="file6">github.com/pantopic/mercure-lite/internal/server.go (83.6%)</option>
 				
 				<option value="file7">github.com/pantopic/mercure-lite/internal/util.go (100.0%)</option>
 				
@@ -477,7 +477,7 @@ type metrics struct {
         messages_sent          prometheus.Counter
 }
 
-func NewMetrics(listen string) *metrics <span class="cov0" title="0">{
+func NewMetrics(listen string) *metrics <span class="cov8" title="1">{
         return &amp;metrics{listen: listen}
 }</span>
 
@@ -485,36 +485,38 @@ func (m *metrics) Start(ctx context.Context) <span class="cov8" title="1">{
         if m == nil || m.listen == "" </span><span class="cov8" title="1">{
                 return
         }</span>
-        <span class="cov0" title="0">log.Printf("Starting metrics on %s", m.listen)
+        <span class="cov8" title="1">log.Printf("Starting metrics on %s", m.listen)
         m.server = &amp;http.Server{
                 Addr:    m.listen,
                 Handler: promhttp.Handler(),
         }
         m.init()
-        go func() </span><span class="cov0" title="0">{
-                log.Fatal(m.server.ListenAndServe())
-        }</span>()
-        <span class="cov0" title="0">go func() </span><span class="cov0" title="0">{
+        go func() </span><span class="cov8" title="1">{
+                if err := m.server.ListenAndServe(); err != nil &amp;&amp; err != http.ErrServerClosed </span><span class="cov0" title="0">{
+                        log.Fatal(err)
+                }</span>
+        }()
+        <span class="cov8" title="1">go func() </span><span class="cov8" title="1">{
                 select </span>{
-                case &lt;-ctx.Done():<span class="cov0" title="0">
+                case &lt;-ctx.Done():<span class="cov8" title="1">
                         m.Stop()</span>
                 }
         }()
 }
 
 func (m *metrics) Stop() <span class="cov8" title="1">{
-        if m != nil </span><span class="cov0" title="0">{
+        if m != nil </span><span class="cov8" title="1">{
                 m.server.Shutdown(m.ctx)
         }</span>
 }
-func (m *metrics) Connect() <span class="cov0" title="0">{
-        if m != nil </span><span class="cov0" title="0">{
+func (m *metrics) Connect() <span class="cov8" title="1">{
+        if m != nil </span><span class="cov8" title="1">{
                 m.connections_total.Inc()
                 m.connections_active.Inc()
         }</span>
 }
-func (m *metrics) Disconnect() <span class="cov0" title="0">{
-        if m != nil </span><span class="cov0" title="0">{
+func (m *metrics) Disconnect() <span class="cov8" title="1">{
+        if m != nil </span><span class="cov8" title="1">{
                 m.connections_active.Dec()
         }</span>
 }
@@ -523,29 +525,29 @@ func (m *metrics) Terminate() <span class="cov0" title="0">{
                 m.connections_terminated.Inc()
         }</span>
 }
-func (m *metrics) Subscribe(n int) <span class="cov0" title="0">{
-        if m != nil </span><span class="cov0" title="0">{
+func (m *metrics) Subscribe(n int) <span class="cov8" title="1">{
+        if m != nil </span><span class="cov8" title="1">{
                 m.subscriptions_total.Add(float64(n))
                 m.subscriptions_active.Add(float64(n))
         }</span>
 }
-func (m *metrics) Unsubscribe(n int) <span class="cov0" title="0">{
-        if m != nil </span><span class="cov0" title="0">{
+func (m *metrics) Unsubscribe(n int) <span class="cov8" title="1">{
+        if m != nil </span><span class="cov8" title="1">{
                 m.subscriptions_active.Sub(float64(n))
         }</span>
 }
-func (m *metrics) Publish() <span class="cov0" title="0">{
-        if m != nil </span><span class="cov0" title="0">{
+func (m *metrics) Publish() <span class="cov8" title="1">{
+        if m != nil </span><span class="cov8" title="1">{
                 m.messages_published.Inc()
         }</span>
 }
-func (m *metrics) Send() <span class="cov0" title="0">{
-        if m != nil </span><span class="cov0" title="0">{
+func (m *metrics) Send() <span class="cov8" title="1">{
+        if m != nil </span><span class="cov8" title="1">{
                 m.messages_sent.Inc()
         }</span>
 }
 
-func (m *metrics) init() <span class="cov0" title="0">{
+func (m *metrics) init() <span class="cov8" title="1">{
         m.connections_active = promauto.NewGauge(prometheus.GaugeOpts{
                 Name: "mercure_lite_connections_active",
                 Help: "Number of active connections",
@@ -727,7 +729,7 @@ func (s *server) publish(ctx *fasthttp.RequestCtx) <span class="cov8" title="1">
         <span class="cov8" title="1">s.hub.Broadcast(msg)
         ctx.SetContentType("application/ld+json")
         ctx.Write([]byte(msg.ID))
-        if s.metrics != nil </span><span class="cov0" title="0">{
+        if s.metrics != nil </span><span class="cov8" title="1">{
                 s.metrics.Publish()
         }</span>
 }
@@ -770,7 +772,7 @@ func (s *server) subscribe(ctx *fasthttp.RequestCtx) <span class="cov8" title="1
                 defer s.hub.Unregister(conn)
                 defer conn.Announce(s.hub, false)
                 defer func() </span><span class="cov8" title="1">{
-                        if s.metrics != nil </span><span class="cov0" title="0">{
+                        if s.metrics != nil </span><span class="cov8" title="1">{
                                 s.metrics.Disconnect()
                                 s.metrics.Unsubscribe(len(conn.topics))
                         }</span>
@@ -796,7 +798,7 @@ func (s *server) subscribe(ctx *fasthttp.RequestCtx) <span class="cov8" title="1
                                         return
                                 }</span>
                                 <span class="cov8" title="1">last = msg.ID
-                                if s.metrics != nil </span><span class="cov0" title="0">{
+                                if s.metrics != nil </span><span class="cov8" title="1">{
                                         s.metrics.Send()
                                 }</span>
                         case &lt;-pinger.C:<span class="cov8" title="1">
@@ -807,7 +809,7 @@ func (s *server) subscribe(ctx *fasthttp.RequestCtx) <span class="cov8" title="1
                         }
                 }
         }))
-        <span class="cov8" title="1">if s.metrics != nil </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">if s.metrics != nil </span><span class="cov8" title="1">{
                 s.metrics.Connect()
                 s.metrics.Subscribe(len(conn.topics))
         }</span>
