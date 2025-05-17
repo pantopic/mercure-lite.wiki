@@ -55,19 +55,19 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/pantopic/mercure-lite/internal/connection.go (100.0%)</option>
+				<option value="file0">github.com/pantopic/mercure-lite/internal/connection.go (50.0%)</option>
 				
-				<option value="file1">github.com/pantopic/mercure-lite/internal/hub.go (86.1%)</option>
+				<option value="file1">github.com/pantopic/mercure-lite/internal/hub.go (93.9%)</option>
 				
 				<option value="file2">github.com/pantopic/mercure-lite/internal/jwks.go (57.6%)</option>
 				
-				<option value="file3">github.com/pantopic/mercure-lite/internal/jwt.go (78.0%)</option>
+				<option value="file3">github.com/pantopic/mercure-lite/internal/jwt.go (78.4%)</option>
 				
 				<option value="file4">github.com/pantopic/mercure-lite/internal/message.go (85.7%)</option>
 				
 				<option value="file5">github.com/pantopic/mercure-lite/internal/metrics.go (91.9%)</option>
 				
-				<option value="file6">github.com/pantopic/mercure-lite/internal/server.go (83.3%)</option>
+				<option value="file6">github.com/pantopic/mercure-lite/internal/server.go (83.1%)</option>
 				
 				<option value="file7">github.com/pantopic/mercure-lite/internal/util.go (100.0%)</option>
 				
@@ -115,6 +115,15 @@ func (c connection) Announce(h Hub, active bool) <span class="cov8" title="1">{
                         b,
                 ))
         }</span>
+}
+
+func (c connection) close() bool <span class="cov0" title="0">{
+        if c.closed </span><span class="cov0" title="0">{
+                return false
+        }</span>
+        <span class="cov0" title="0">c.closed = true
+        close(c.send)
+        return true</span>
 }
 
 func (c connection) toSubscription(topic string, active bool) subscription <span class="cov8" title="1">{
@@ -195,13 +204,9 @@ func (h *hub) Run(ctx context.Context) <span class="cov8" title="1">{
                                                 select </span>{
                                                 case conn.send &lt;- msg:<span class="cov8" title="1"></span>
                                                 default:<span class="cov0" title="0">
-                                                        if !conn.closed </span><span class="cov0" title="0">{
-                                                                conn.closed = true
-                                                                close(conn.send)
-                                                                if h.metrics != nil </span><span class="cov0" title="0">{
-                                                                        h.metrics.Terminate()
-                                                                }</span>
-                                                        }
+                                                        if conn.close() </span><span class="cov0" title="0">{
+                                                                h.metrics.Terminate()
+                                                        }</span>
                                                 }
                                         }
                                 }
@@ -332,38 +337,42 @@ func jwtKeys(alg, key string) (keys []any) <span class="cov8" title="1">{
         <span class="cov8" title="1">if slices.Contains(algECDSA, alg) ||
                 slices.Contains(algRSA, alg) ||
                 slices.Contains(algRSAPSS, alg) </span><span class="cov8" title="1">{
-                var block *pem.Block
-                rest := []byte(key)
-                var i int
-                for len(rest) &gt; 0 </span><span class="cov8" title="1">{
-                        i++
-                        block, rest = pem.Decode(rest)
-                        if block == nil </span><span class="cov0" title="0">{
-                                log.Printf("Unable to decode %s block #%d", alg, i)
-                                return
-                        }</span>
-                        <span class="cov8" title="1">pubInterface, err := x509.ParsePKIXPublicKey(block.Bytes)
-                        if err != nil </span><span class="cov0" title="0">{
-                                log.Printf("Unable to parse key %s #%d", alg, i)
-                                return
-                        }</span>
-                        <span class="cov8" title="1">switch alg[:2] </span>{
-                        case "ES":<span class="cov8" title="1">
-                                keys = append(keys, pubInterface.(*ecdsa.PublicKey))</span>
-                        case "RS":<span class="cov8" title="1">
-                                keys = append(keys, pubInterface.(*rsa.PublicKey))</span>
-                        case "PS":<span class="cov8" title="1">
-                                keys = append(keys, pubInterface.(*rsa.PublicKey))</span>
-                        }
-                }
-                <span class="cov8" title="1">return</span>
-        }
+                return x509keys(alg, key)
+        }</span>
         <span class="cov0" title="0">if slices.Contains(algEdDSA, alg) </span><span class="cov0" title="0">{
                 log.Println("EdDSA key alg not supported")
                 return
         }</span>
         <span class="cov0" title="0">log.Printf("Unrecognized key alg: %s", alg)
         return</span>
+}
+
+func x509keys(alg, key string) (keys []any) <span class="cov8" title="1">{
+        var rest = []byte(key)
+        var block *pem.Block
+        var i int
+        for len(rest) &gt; 0 </span><span class="cov8" title="1">{
+                i++
+                block, rest = pem.Decode(rest)
+                if block == nil </span><span class="cov0" title="0">{
+                        log.Printf("Unable to decode %s block #%d", alg, i)
+                        return
+                }</span>
+                <span class="cov8" title="1">pubInterface, err := x509.ParsePKIXPublicKey(block.Bytes)
+                if err != nil </span><span class="cov0" title="0">{
+                        log.Printf("Unable to parse key %s #%d", alg, i)
+                        return
+                }</span>
+                <span class="cov8" title="1">switch alg[:2] </span>{
+                case "ES":<span class="cov8" title="1">
+                        keys = append(keys, pubInterface.(*ecdsa.PublicKey))</span>
+                case "RS":<span class="cov8" title="1">
+                        keys = append(keys, pubInterface.(*rsa.PublicKey))</span>
+                case "PS":<span class="cov8" title="1">
+                        keys = append(keys, pubInterface.(*rsa.PublicKey))</span>
+                }
+        }
+        <span class="cov8" title="1">return</span>
 }
 
 type tokenClaims struct {
@@ -746,18 +755,12 @@ func (s *server) subscribe(ctx *fasthttp.RequestCtx) <span class="cov8" title="1
         if len(topics) &lt; 1 </span><span class="cov8" title="1">{
                 return
         }</span>
-        // Normalize subscription notification topics
-        <span class="cov8" title="1">for i := range topics </span><span class="cov8" title="1">{
-                t, err := uritemplate.New(topics[i])
-                if err != nil </span><span class="cov0" title="0">{
-                        log.Printf("Invalid topic: %s", topics[i])
-                        ctx.SetStatusCode(400)
-                        return
-                }</span>
-                <span class="cov8" title="1">if t.Match(subscriptionTopic) != nil </span><span class="cov8" title="1">{
-                        topics[i] = subscriptionTopic
-                }</span>
-        }
+        <span class="cov8" title="1">topics, err := s.normalize(topics)
+        if err != nil </span><span class="cov0" title="0">{
+                log.Print(err)
+                ctx.SetStatusCode(400)
+                return
+        }</span>
         <span class="cov8" title="1">ctx.SetContentType("text/event-stream")
         ctx.Response.Header.Set("Cache-Control", "no-cache")
         ctx.Response.Header.Set("Connection", "keep-alive")
@@ -805,6 +808,19 @@ func (s *server) subscribe(ctx *fasthttp.RequestCtx) <span class="cov8" title="1
         }))
         <span class="cov8" title="1">s.metrics.Connect()
         s.metrics.Subscribe(len(conn.topics))</span>
+}
+
+func (s *server) normalize(topics []string) ([]string, error) <span class="cov8" title="1">{
+        for i := range topics </span><span class="cov8" title="1">{
+                t, err := uritemplate.New(topics[i])
+                if err != nil </span><span class="cov0" title="0">{
+                        return topics, fmt.Errorf("Invalid topic: %s", topics[i])
+                }</span>
+                <span class="cov8" title="1">if t.Match(subscriptionTopic) != nil </span><span class="cov8" title="1">{
+                        topics[i] = subscriptionTopic
+                }</span>
+        }
+        <span class="cov8" title="1">return topics, nil</span>
 }
 
 func (s *server) verifySubscribe(ctx *fasthttp.RequestCtx, topics []string) (res []string) <span class="cov8" title="1">{
