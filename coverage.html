@@ -59,15 +59,15 @@
 				
 				<option value="file1">github.com/pantopic/mercure-lite/internal/hub.go (93.8%)</option>
 				
-				<option value="file2">github.com/pantopic/mercure-lite/internal/jwks.go (69.7%)</option>
+				<option value="file2">github.com/pantopic/mercure-lite/internal/jwks.go (100.0%)</option>
 				
-				<option value="file3">github.com/pantopic/mercure-lite/internal/jwt.go (78.4%)</option>
+				<option value="file3">github.com/pantopic/mercure-lite/internal/jwt.go (100.0%)</option>
 				
 				<option value="file4">github.com/pantopic/mercure-lite/internal/message.go (85.7%)</option>
 				
 				<option value="file5">github.com/pantopic/mercure-lite/internal/metrics.go (91.9%)</option>
 				
-				<option value="file6">github.com/pantopic/mercure-lite/internal/server.go (94.4%)</option>
+				<option value="file6">github.com/pantopic/mercure-lite/internal/server.go (94.6%)</option>
 				
 				<option value="file7">github.com/pantopic/mercure-lite/internal/util.go (100.0%)</option>
 				
@@ -254,18 +254,18 @@ import (
 func jwksKeys(c *http.Client, url string) (keys []any, maxage time.Duration) <span class="cov8" title="1">{
         if len(url) &gt; 0 </span><span class="cov8" title="1">{
                 resp, err := c.Get(url)
-                if err != nil </span><span class="cov0" title="0">{
+                if err != nil </span><span class="cov8" title="1">{
                         log.Println(err)
                         return
                 }</span>
                 <span class="cov8" title="1">defer resp.Body.Close()
-                if resp.StatusCode != 200 </span><span class="cov0" title="0">{
+                if resp.StatusCode != 200 </span><span class="cov8" title="1">{
                         log.Printf("JWKS URL returned %d", resp.StatusCode)
                         return
                 }</span>
                 <span class="cov8" title="1">var jwks = map[string][]any{}
                 body, err := io.ReadAll(resp.Body)
-                if err != nil </span><span class="cov0" title="0">{
+                if err != nil </span><span class="cov8" title="1">{
                         log.Println(err)
                         return
                 }</span>
@@ -274,23 +274,19 @@ func jwksKeys(c *http.Client, url string) (keys []any, maxage time.Duration) <sp
                         return
                 }</span>
                 <span class="cov8" title="1">for _, k := range jwks["keys"] </span><span class="cov8" title="1">{
-                        kjson, err := json.Marshal(k)
-                        if err != nil </span><span class="cov0" title="0">{
-                                log.Println(err)
-                                return
-                        }</span>
-                        <span class="cov8" title="1">if err := jwk.ParseRawKey(kjson, &amp;k); err != nil </span><span class="cov0" title="0">{
+                        kjson, _ := json.Marshal(k)
+                        if err := jwk.ParseRawKey(kjson, &amp;k); err != nil </span><span class="cov8" title="1">{
                                 log.Println(err)
                                 return
                         }</span>
                         <span class="cov8" title="1">keys = append(keys, k)</span>
                 }
-                <span class="cov8" title="1">maxage = 3600 * time.Second
+                <span class="cov8" title="1">maxage = 3600
                 directives, err := httpcc.ParseResponse(resp.Header.Get(`Cache-Control`))
                 if err == nil </span><span class="cov8" title="1">{
                         val, present := directives.MaxAge()
                         if present </span><span class="cov8" title="1">{
-                                maxage = time.Duration(max(int(val), 60)) * time.Second
+                                maxage = time.Duration(max(int(val), 60))
                         }</span>
                 }
         }
@@ -338,11 +334,11 @@ func jwtKeys(alg, key string) (keys []any) <span class="cov8" title="1">{
                 slices.Contains(algRSAPSS, alg) </span><span class="cov8" title="1">{
                 return x509keys(alg, key)
         }</span>
-        <span class="cov0" title="0">if slices.Contains(algEdDSA, alg) </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">if slices.Contains(algEdDSA, alg) </span><span class="cov8" title="1">{
                 log.Println("EdDSA key alg not supported")
                 return
         }</span>
-        <span class="cov0" title="0">log.Printf("Unrecognized key alg: %s", alg)
+        <span class="cov8" title="1">log.Printf("Unrecognized key alg: %s", alg)
         return</span>
 }
 
@@ -353,22 +349,28 @@ func x509keys(alg, key string) (keys []any) <span class="cov8" title="1">{
         for len(rest) &gt; 0 </span><span class="cov8" title="1">{
                 i++
                 block, rest = pem.Decode(rest)
-                if block == nil </span><span class="cov0" title="0">{
+                if block == nil </span><span class="cov8" title="1">{
                         log.Printf("Unable to decode %s block #%d", alg, i)
                         return
                 }</span>
                 <span class="cov8" title="1">pubInterface, err := x509.ParsePKIXPublicKey(block.Bytes)
-                if err != nil </span><span class="cov0" title="0">{
+                if err != nil </span><span class="cov8" title="1">{
                         log.Printf("Unable to parse key %s #%d", alg, i)
                         return
                 }</span>
                 <span class="cov8" title="1">switch alg[:2] </span>{
                 case "ES":<span class="cov8" title="1">
-                        keys = append(keys, pubInterface.(*ecdsa.PublicKey))</span>
+                        if k, ok := pubInterface.(*ecdsa.PublicKey); ok </span><span class="cov8" title="1">{
+                                keys = append(keys, k)
+                        }</span>
                 case "RS":<span class="cov8" title="1">
-                        keys = append(keys, pubInterface.(*rsa.PublicKey))</span>
+                        if k, ok := pubInterface.(*rsa.PublicKey); ok </span><span class="cov8" title="1">{
+                                keys = append(keys, k)
+                        }</span>
                 case "PS":<span class="cov8" title="1">
-                        keys = append(keys, pubInterface.(*rsa.PublicKey))</span>
+                        if k, ok := pubInterface.(*rsa.PublicKey); ok </span><span class="cov8" title="1">{
+                                keys = append(keys, k)
+                        }</span>
                 }
         }
         <span class="cov8" title="1">return</span>
@@ -386,10 +388,10 @@ func jwtTokenClaims(ctx *fasthttp.RequestCtx, keys []any) *tokenClaims <span cla
         tokenStr := string(ctx.Request.Header.Peek("Authorization"))
         if parts := strings.Split(tokenStr, " "); len(parts) == 2 </span><span class="cov8" title="1">{
                 tokenStr = parts[1]
-        }</span> else<span class="cov0" title="0"> {
+        }</span> else<span class="cov8" title="1"> {
                 tokenStr = string(ctx.Request.Header.Cookie("mercureAuthorization"))
         }</span>
-        <span class="cov8" title="1">if tokenStr == "" </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">if tokenStr == "" </span><span class="cov8" title="1">{
                 return nil
         }</span>
         <span class="cov8" title="1">claims := new(tokenClaims)
@@ -648,18 +650,21 @@ func (s *server) Start(ctx context.Context) (err error) <span class="cov8" title
         if s.ctx != nil </span><span class="cov8" title="1">{
                 return
         }</span>
-        <span class="cov8" title="1">s.ctx, s.ctxCancel = context.WithCancel(ctx)
+        <span class="cov8" title="1">var maxage time.Duration
+        s.ctx, s.ctxCancel = context.WithCancel(ctx)
         s.pubKeys = jwtKeys(s.cfg.PUBLISHER.JWT_ALG, s.cfg.PUBLISHER.JWT_KEY)
-        s.pubKeysJwks, s.pubJwksRefresh = jwksKeys(s.httpClient, s.cfg.PUBLISHER.JWKS_URL)
+        s.pubKeysJwks, maxage = jwksKeys(s.httpClient, s.cfg.PUBLISHER.JWKS_URL)
         if len(s.allPubKeys()) == 0 </span><span class="cov8" title="1">{
                 return fmt.Errorf("No publish keys available")
         }</span>
-        <span class="cov8" title="1">s.subKeys = jwtKeys(s.cfg.SUBSCRIBER.JWT_ALG, s.cfg.SUBSCRIBER.JWT_KEY)
-        s.subKeysJwks, s.subJwksRefresh = jwksKeys(s.httpClient, s.cfg.SUBSCRIBER.JWKS_URL)
+        <span class="cov8" title="1">s.pubJwksRefresh = time.Duration(max(int(maxage), 60)) * time.Second
+        s.subKeys = jwtKeys(s.cfg.SUBSCRIBER.JWT_ALG, s.cfg.SUBSCRIBER.JWT_KEY)
+        s.subKeysJwks, maxage = jwksKeys(s.httpClient, s.cfg.SUBSCRIBER.JWKS_URL)
         if len(s.allSubKeys()) == 0 </span><span class="cov8" title="1">{
                 return fmt.Errorf("No subscriber keys available")
         }</span>
-        <span class="cov8" title="1">s.done = make(chan bool)
+        <span class="cov8" title="1">s.subJwksRefresh = time.Duration(max(int(maxage), 60)) * time.Second
+        s.done = make(chan bool)
         s.startJwksRefresh()
         go s.hub.Run(s.ctx)
         s.server = &amp;fasthttp.Server{
@@ -757,6 +762,9 @@ func (s *server) subscribe(ctx *fasthttp.RequestCtx) <span class="cov8" title="1
         if len(topics) &lt; 1 </span><span class="cov8" title="1">{
                 return
         }</span>
+        <span class="cov8" title="1">if jwtExpires &lt; 1 </span><span class="cov8" title="1">{
+                jwtExpires = time.Hour * 1e6
+        }</span>
         <span class="cov8" title="1">topics, err := s.normalize(topics)
         if err != nil </span><span class="cov0" title="0">{
                 log.Print(err)
@@ -832,8 +840,10 @@ func (s *server) verifySubscribe(ctx *fasthttp.RequestCtx, topics []string) (res
         if claims == nil </span><span class="cov8" title="1">{
                 return
         }</span>
-        <span class="cov8" title="1">jwtExpires = s.clock.Until(claims.RegisteredClaims.ExpiresAt.Truncate(time.Second))
-        for _, t := range topics </span><span class="cov8" title="1">{
+        <span class="cov8" title="1">if claims.RegisteredClaims.ExpiresAt != nil </span><span class="cov8" title="1">{
+                jwtExpires = s.clock.Until(claims.RegisteredClaims.ExpiresAt.Truncate(time.Second))
+        }</span>
+        <span class="cov8" title="1">for _, t := range topics </span><span class="cov8" title="1">{
                 if slices.Contains(claims.Mercure.Subscribe, t) </span><span class="cov8" title="1">{
                         res = append(res, t)
                 }</span>
@@ -894,7 +904,7 @@ func (s *server) startJwksRefresh() <span class="cov8" title="1">{
                                 case &lt;-t.C:<span class="cov8" title="1">
                                         keys, maxage := jwksKeys(s.httpClient, s.cfg.SUBSCRIBER.JWKS_URL)
                                         if maxage != s.subJwksRefresh &amp;&amp; maxage &gt; 0 </span><span class="cov8" title="1">{
-                                                s.subJwksRefresh = maxage
+                                                s.subJwksRefresh = maxage * time.Second
                                                 t.Reset(s.subJwksRefresh)
                                         }</span>
                                         <span class="cov8" title="1">if len(keys) &lt; 1 </span><span class="cov8" title="1">{
@@ -918,7 +928,7 @@ func (s *server) startJwksRefresh() <span class="cov8" title="1">{
                                 case &lt;-t.C:<span class="cov8" title="1">
                                         keys, maxage := jwksKeys(s.httpClient, s.cfg.PUBLISHER.JWKS_URL)
                                         if maxage != s.pubJwksRefresh &amp;&amp; maxage &gt; 0 </span><span class="cov8" title="1">{
-                                                s.pubJwksRefresh = maxage
+                                                s.pubJwksRefresh = maxage * time.Second
                                                 t.Reset(s.pubJwksRefresh)
                                         }</span>
                                         <span class="cov8" title="1">if len(keys) &lt; 1 </span><span class="cov8" title="1">{
