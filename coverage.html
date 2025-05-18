@@ -59,17 +59,19 @@
 				
 				<option value="file1">github.com/pantopic/mercure-lite/internal/hub.go (93.8%)</option>
 				
-				<option value="file2">github.com/pantopic/mercure-lite/internal/jwks.go (100.0%)</option>
+				<option value="file2">github.com/pantopic/mercure-lite/internal/hub_multi.go (100.0%)</option>
 				
-				<option value="file3">github.com/pantopic/mercure-lite/internal/jwt.go (100.0%)</option>
+				<option value="file3">github.com/pantopic/mercure-lite/internal/jwks.go (100.0%)</option>
 				
-				<option value="file4">github.com/pantopic/mercure-lite/internal/message.go (90.5%)</option>
+				<option value="file4">github.com/pantopic/mercure-lite/internal/jwt.go (100.0%)</option>
 				
-				<option value="file5">github.com/pantopic/mercure-lite/internal/metrics.go (91.9%)</option>
+				<option value="file5">github.com/pantopic/mercure-lite/internal/message.go (90.9%)</option>
 				
-				<option value="file6">github.com/pantopic/mercure-lite/internal/server.go (94.1%)</option>
+				<option value="file6">github.com/pantopic/mercure-lite/internal/metrics.go (91.9%)</option>
 				
-				<option value="file7">github.com/pantopic/mercure-lite/internal/util.go (100.0%)</option>
+				<option value="file7">github.com/pantopic/mercure-lite/internal/server.go (94.1%)</option>
+				
+				<option value="file8">github.com/pantopic/mercure-lite/internal/util.go (100.0%)</option>
 				
 				</select>
 			</div>
@@ -94,7 +96,9 @@ import (
 
 var connectionPool = sync.Pool{
         New: func() any <span class="cov8" title="1">{
-                return &amp;connection{}
+                return &amp;connection{
+                        send: make(chan *message, 256),
+                }
         }</span>,
 }
 
@@ -103,7 +107,6 @@ func newConnection(topics []string) (c *connection) <span class="cov8" title="1"
         c.id = uuidv7()
         c.topics = topics
         c.closed = false
-        c.send = make(chan *message, 256)
         return
 }</span>
 
@@ -131,6 +134,7 @@ func (c *connection) close() bool <span class="cov8" title="1">{
         }</span>
         <span class="cov8" title="1">c.closed = true
         close(c.send)
+        c.send = make(chan *message, 256)
         connectionPool.Put(c)
         return true</span>
 }
@@ -250,6 +254,69 @@ func (h *hub) Connections() map[*connection]bool <span class="cov8" title="1">{
 		<pre class="file" id="file2" style="display: none">package internal
 
 import (
+        "context"
+        "hash/crc32"
+        "maps"
+)
+
+type hubMulti struct {
+        hubs []*hub
+}
+
+func newHubMulti(hubCount int, m *metrics) (h *hubMulti) <span class="cov8" title="1">{
+        hubCount = max(hubCount, 1)
+        h = &amp;hubMulti{
+                hubs: make([]*hub, hubCount),
+        }
+        for i := range h.hubs </span><span class="cov8" title="1">{
+                h.hubs[i] = newHub(m)
+        }</span>
+        <span class="cov8" title="1">return</span>
+}
+func (h *hubMulti) Run(ctx context.Context) <span class="cov8" title="1">{
+        for _, h := range h.hubs </span><span class="cov8" title="1">{
+                go h.Run(ctx)
+        }</span>
+        <span class="cov8" title="1">return</span>
+}
+
+func (h *hubMulti) Register(c *connection) <span class="cov8" title="1">{
+        for _, topic := range c.topics </span><span class="cov8" title="1">{
+                h.hubs[h.hash(topic)].Register(c)
+        }</span>
+        <span class="cov8" title="1">return</span>
+}
+
+func (h *hubMulti) Unregister(c *connection) <span class="cov8" title="1">{
+        for _, topic := range c.topics </span><span class="cov8" title="1">{
+                h.hubs[h.hash(topic)].Unregister(c)
+        }</span>
+        <span class="cov8" title="1">return</span>
+}
+
+func (h *hubMulti) Broadcast(m *message) <span class="cov8" title="1">{
+        for _, topic := range m.Topics </span><span class="cov8" title="1">{
+                h.hubs[h.hash(topic)].Broadcast(m)
+        }</span>
+        <span class="cov8" title="1">return</span>
+}
+
+func (h *hubMulti) Connections() map[*connection]bool <span class="cov8" title="1">{
+        m2 := make(map[*connection]bool)
+        for _, h := range h.hubs </span><span class="cov8" title="1">{
+                maps.Copy(m2, h.Connections())
+        }</span>
+        <span class="cov8" title="1">return m2</span>
+}
+
+func (h *hubMulti) hash(topic string) int <span class="cov8" title="1">{
+        return int(crc32.ChecksumIEEE([]byte(topic))) % len(h.hubs)
+}</span>
+</pre>
+		
+		<pre class="file" id="file3" style="display: none">package internal
+
+import (
         "encoding/json"
         "io"
         "log"
@@ -303,7 +370,7 @@ func jwksKeys(c *http.Client, url string) (keys []any, maxage time.Duration) <sp
 }
 </pre>
 		
-		<pre class="file" id="file3" style="display: none">package internal
+		<pre class="file" id="file4" style="display: none">package internal
 
 import (
         "bytes"
@@ -428,17 +495,21 @@ func jwtTokenClaims(r *http.Request, keys []any) *tokenClaims <span class="cov8"
 }
 </pre>
 		
-		<pre class="file" id="file4" style="display: none">package internal
+		<pre class="file" id="file5" style="display: none">package internal
 
 import (
         "fmt"
         "io"
         "sync"
+        "sync/atomic"
 )
 
 var messagePool = sync.Pool{
         New: func() any <span class="cov8" title="1">{
-                return &amp;message{}
+                return &amp;message{
+                        ID: uuidv7(),
+                        n:  &amp;atomic.Uint64{},
+                }
         }</span>,
 }
 
@@ -447,11 +518,11 @@ type message struct {
         Type   string
         Topics []string
         Data   string
+        n      *atomic.Uint64
 }
 
 func newMessage(msgType string, topics []string, data string) (m *message) <span class="cov8" title="1">{
         m = messagePool.Get().(*message)
-        m.ID = uuidv7()
         m.Type = msgType
         m.Topics = topics
         m.Data = data
@@ -459,7 +530,6 @@ func newMessage(msgType string, topics []string, data string) (m *message) <span
 }</span>
 
 func (msg *message) WriteTo(w io.Writer) (n int64, err error) <span class="cov8" title="1">{
-        defer messagePool.Put(msg)
         out := ""
         if len(msg.ID) &gt; 0 </span><span class="cov8" title="1">{
                 out += fmt.Sprintf("id: %v\n", msg.ID)
@@ -479,9 +549,17 @@ func (msg *message) WriteTo(w io.Writer) (n int64, err error) <span class="cov8"
         }</span>
         <span class="cov8" title="1">return int64(len(out)), nil</span>
 }
+
+func (msg *message) release() <span class="cov8" title="1">{
+        // msg must be released by both publisher and subscriber
+        if msg.n.Add(1)%2 == 0 </span><span class="cov8" title="1">{
+                msg.ID = uuidv7()
+                messagePool.Put(msg)
+        }</span>
+}
 </pre>
 		
-		<pre class="file" id="file5" style="display: none">package internal
+		<pre class="file" id="file6" style="display: none">package internal
 
 import (
         "context"
@@ -609,7 +687,7 @@ func (m *metrics) init() <span class="cov8" title="1">{
 }</span>
 </pre>
 		
-		<pre class="file" id="file6" style="display: none">package internal
+		<pre class="file" id="file7" style="display: none">package internal
 
 import (
         "context"
@@ -660,7 +738,7 @@ func NewServer(cfg Config) *server <span class="cov8" title="1">{
                 clock:      clock.New(),
                 httpClient: &amp;http.Client{Timeout: 5 * time.Second},
                 metrics:    m,
-                hub:        newHub(m),
+                hub:        newHubMulti(cfg.HUB_COUNT, m),
         }</span>
 }
 
@@ -762,6 +840,7 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request) <span class="co
         <span class="cov8" title="1">s.hub.Broadcast(msg)
         w.Header().Set("Content-Type", "application/ld+json")
         w.Write([]byte(msg.ID))
+        msg.release()
         s.metrics.Publish()</span>
 }
 
@@ -825,6 +904,7 @@ func (s *server) subscribe(w http.ResponseWriter, r *http.Request) <span class="
                         }</span>
                         <span class="cov8" title="1">flush()
                         last = msg.ID
+                        msg.release()
                         s.metrics.Send()</span>
                 case &lt;-ping.C:<span class="cov8" title="1">
                         if _, err := w.Write([]byte(":\n")); err != nil </span><span class="cov0" title="0">{
@@ -963,7 +1043,7 @@ func (s *server) startJwksRefresh() <span class="cov8" title="1">{
 }
 </pre>
 		
-		<pre class="file" id="file7" style="display: none">package internal
+		<pre class="file" id="file8" style="display: none">package internal
 
 import (
         "fmt"
