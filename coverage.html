@@ -55,7 +55,7 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/pantopic/mercure-lite/internal/connection.go (90.0%)</option>
+				<option value="file0">github.com/pantopic/mercure-lite/internal/connection.go (94.1%)</option>
 				
 				<option value="file1">github.com/pantopic/mercure-lite/internal/hub.go (93.8%)</option>
 				
@@ -63,11 +63,11 @@
 				
 				<option value="file3">github.com/pantopic/mercure-lite/internal/jwt.go (100.0%)</option>
 				
-				<option value="file4">github.com/pantopic/mercure-lite/internal/message.go (85.7%)</option>
+				<option value="file4">github.com/pantopic/mercure-lite/internal/message.go (90.5%)</option>
 				
 				<option value="file5">github.com/pantopic/mercure-lite/internal/metrics.go (91.9%)</option>
 				
-				<option value="file6">github.com/pantopic/mercure-lite/internal/server.go (94.6%)</option>
+				<option value="file6">github.com/pantopic/mercure-lite/internal/server.go (94.1%)</option>
 				
 				<option value="file7">github.com/pantopic/mercure-lite/internal/util.go (100.0%)</option>
 				
@@ -89,44 +89,53 @@ import (
         "encoding/json"
         "fmt"
         "net/url"
+        "sync"
 )
 
-func newConnection(topics []string) *connection <span class="cov8" title="1">{
-        return &amp;connection{
-                id:     uuidv7(),
-                topics: topics,
-                send:   make(chan message, 256),
-        }
+var connectionPool = sync.Pool{
+        New: func() any <span class="cov8" title="1">{
+                return &amp;connection{}
+        }</span>,
+}
+
+func newConnection(topics []string) (c *connection) <span class="cov8" title="1">{
+        c = connectionPool.Get().(*connection)
+        c.id = uuidv7()
+        c.topics = topics
+        c.closed = false
+        c.send = make(chan *message, 256)
+        return
 }</span>
 
 type connection struct {
         id     string
-        send   chan message
+        send   chan *message
         topics []string
         closed bool
 }
 
-func (c connection) Announce(h Hub, active bool) <span class="cov8" title="1">{
+func (c *connection) Announce(h Hub, active bool) <span class="cov8" title="1">{
         for _, topic := range c.topics </span><span class="cov8" title="1">{
                 b, _ := json.Marshal(c.toSubscription(topic, active))
                 h.Broadcast(newMessage(
                         "Subscription",
                         []string{subscriptionTopic},
-                        b,
+                        string(b),
                 ))
         }</span>
 }
 
-func (c connection) close() bool <span class="cov8" title="1">{
+func (c *connection) close() bool <span class="cov8" title="1">{
         if c.closed </span><span class="cov0" title="0">{
                 return false
         }</span>
         <span class="cov8" title="1">c.closed = true
         close(c.send)
+        connectionPool.Put(c)
         return true</span>
 }
 
-func (c connection) toSubscription(topic string, active bool) subscription <span class="cov8" title="1">{
+func (c *connection) toSubscription(topic string, active bool) subscription <span class="cov8" title="1">{
         return subscription{
                 ID:         fmt.Sprintf("/.well-known/mercure/subscriptions/%s/%s", url.QueryEscape(topic), url.QueryEscape(c.id)),
                 Type:       "Subscription",
@@ -150,7 +159,7 @@ type Hub interface {
         Run(context.Context)
         Register(*connection)
         Unregister(*connection)
-        Broadcast(message)
+        Broadcast(*message)
         Connections() map[*connection]bool
 }
 
@@ -159,7 +168,7 @@ type hub struct {
         subscriptions map[string]map[*connection]bool
         register      chan *connection
         unregister    chan *connection
-        broadcast     chan message
+        broadcast     chan *message
 
         mutex sync.RWMutex
 }
@@ -170,7 +179,7 @@ func newHub(m *metrics) *hub <span class="cov8" title="1">{
                 subscriptions: make(map[string]map[*connection]bool),
                 register:      make(chan *connection),
                 unregister:    make(chan *connection),
-                broadcast:     make(chan message),
+                broadcast:     make(chan *message),
         }
 }</span>
 
@@ -215,7 +224,7 @@ func (h *hub) Run(ctx context.Context) <span class="cov8" title="1">{
         }
 }
 
-func (h *hub) Broadcast(msg message) <span class="cov8" title="1">{
+func (h *hub) Broadcast(msg *message) <span class="cov8" title="1">{
         h.broadcast &lt;- msg
 }</span>
 
@@ -303,11 +312,11 @@ import (
         "crypto/x509"
         "encoding/pem"
         "log"
+        "net/http"
         "slices"
         "strings"
 
         "github.com/golang-jwt/jwt/v5"
-        "github.com/valyala/fasthttp"
 )
 
 var (
@@ -384,13 +393,16 @@ type tokenClaims struct {
         jwt.RegisteredClaims
 }
 
-func jwtTokenClaims(ctx *fasthttp.RequestCtx, keys []any) *tokenClaims <span class="cov8" title="1">{
-        tokenStr := string(ctx.Request.Header.Peek("Authorization"))
+func jwtTokenClaims(r *http.Request, keys []any) *tokenClaims <span class="cov8" title="1">{
+        tokenStr := r.Header.Get("Authorization")
         if parts := strings.Split(tokenStr, " "); len(parts) == 2 </span><span class="cov8" title="1">{
                 tokenStr = parts[1]
         }</span> else<span class="cov8" title="1"> {
-                tokenStr = string(ctx.Request.Header.Cookie("mercureAuthorization"))
-        }</span>
+                cookies := r.CookiesNamed("mercureAuthorization")
+                if len(cookies) &gt; 0 </span><span class="cov8" title="1">{
+                        tokenStr = cookies[0].Value
+                }</span>
+        }
         <span class="cov8" title="1">if tokenStr == "" </span><span class="cov8" title="1">{
                 return nil
         }</span>
@@ -421,25 +433,33 @@ func jwtTokenClaims(ctx *fasthttp.RequestCtx, keys []any) *tokenClaims <span cla
 import (
         "fmt"
         "io"
+        "sync"
 )
+
+var messagePool = sync.Pool{
+        New: func() any <span class="cov8" title="1">{
+                return &amp;message{}
+        }</span>,
+}
 
 type message struct {
         ID     string
         Type   string
         Topics []string
-        Data   []byte
+        Data   string
 }
 
-func newMessage(msgType string, topics []string, data []byte) message <span class="cov8" title="1">{
-        return message{
-                ID:     uuidv7(),
-                Type:   msgType,
-                Topics: topics,
-                Data:   data,
-        }
+func newMessage(msgType string, topics []string, data string) (m *message) <span class="cov8" title="1">{
+        m = messagePool.Get().(*message)
+        m.ID = uuidv7()
+        m.Type = msgType
+        m.Topics = topics
+        m.Data = data
+        return
 }</span>
 
-func (msg message) WriteTo(w io.Writer) (n int64, err error) <span class="cov8" title="1">{
+func (msg *message) WriteTo(w io.Writer) (n int64, err error) <span class="cov8" title="1">{
+        defer messagePool.Put(msg)
         out := ""
         if len(msg.ID) &gt; 0 </span><span class="cov8" title="1">{
                 out += fmt.Sprintf("id: %v\n", msg.ID)
@@ -592,7 +612,6 @@ func (m *metrics) init() <span class="cov8" title="1">{
 		<pre class="file" id="file6" style="display: none">package internal
 
 import (
-        "bufio"
         "context"
         "encoding/json"
         "fmt"
@@ -604,7 +623,6 @@ import (
         "time"
 
         "github.com/benbjohnson/clock"
-        "github.com/valyala/fasthttp"
         "github.com/yosida95/uritemplate"
 )
 
@@ -626,7 +644,7 @@ type server struct {
         pubJwksRefresh time.Duration
         pubKeys        []any
         pubKeysJwks    []any
-        server         *fasthttp.Server
+        server         *http.Server
         subJwksRefresh time.Duration
         subKeys        []any
         subKeysJwks    []any
@@ -667,12 +685,13 @@ func (s *server) Start(ctx context.Context) (err error) <span class="cov8" title
         s.done = make(chan bool)
         s.startJwksRefresh()
         go s.hub.Run(s.ctx)
-        s.server = &amp;fasthttp.Server{
-                Handler: s.handleFastHTTP,
+        s.server = &amp;http.Server{
+                Addr:    s.cfg.LISTEN,
+                Handler: s,
         }
         go func() </span><span class="cov8" title="1">{
                 log.Printf("Starting server on %s", s.cfg.LISTEN)
-                if err := s.server.ListenAndServe(s.cfg.LISTEN); err != nil </span><span class="cov0" title="0">{
+                if err := s.server.ListenAndServe(); err != nil &amp;&amp; err != http.ErrServerClosed </span><span class="cov0" title="0">{
                         log.Fatalf("Error in ListenAndServe: %s", err)
                 }</span>
         }()
@@ -694,71 +713,68 @@ func (s *server) Stop() <span class="cov8" title="1">{
         <span class="cov8" title="1">close(s.done)
         timeout, cancel := context.WithTimeout(s.ctx, time.Second)
         defer cancel()
-        s.server.ShutdownWithContext(timeout)
+        s.server.Shutdown(timeout)
         s.metrics.Stop()
         s.ctxCancel()
         s.ctx = nil</span>
 }
 
-func (s *server) handleFastHTTP(ctx *fasthttp.RequestCtx) <span class="cov8" title="1">{
-        var (
-                uri  = ctx.Request.URI()
-                path = string(uri.Path())
-        )
-        if !strings.HasPrefix(path, "/.well-known/mercure") </span><span class="cov8" title="1">{
-                ctx.SetStatusCode(404)
+func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) <span class="cov8" title="1">{
+        if !strings.HasPrefix(r.URL.Path, "/.well-known/mercure") </span><span class="cov8" title="1">{
+                w.WriteHeader(404)
                 return
         }</span>
-        <span class="cov8" title="1">switch path </span>{
+        <span class="cov8" title="1">switch r.URL.Path </span>{
         case "/.well-known/mercure":<span class="cov8" title="1">
-                switch strings.ToUpper(string(ctx.Method())) </span>{
+                switch strings.ToUpper(r.Method) </span>{
                 case "POST":<span class="cov8" title="1">
-                        s.publish(ctx)</span>
+                        s.publish(w, r)</span>
                 case "OPTIONS":<span class="cov8" title="1">
-                        s.options(ctx)</span>
+                        s.options(w, r)</span>
                 case "GET":<span class="cov8" title="1">
-                        s.subscribe(ctx)</span>
+                        s.subscribe(w, r)</span>
                 default:<span class="cov8" title="1">
-                        ctx.SetStatusCode(405)</span>
+                        w.WriteHeader(405)</span>
                 }
         case "/.well-known/mercure/subscriptions":<span class="cov8" title="1">
-                switch strings.ToUpper(string(ctx.Method())) </span>{
+                switch strings.ToUpper(r.Method) </span>{
                 case "GET":<span class="cov8" title="1">
-                        s.list(ctx)</span>
+                        s.list(w, r)</span>
                 default:<span class="cov8" title="1">
-                        ctx.SetStatusCode(405)</span>
+                        w.WriteHeader(405)</span>
                 }
         default:<span class="cov8" title="1">
-                ctx.SetStatusCode(404)</span>
+                w.WriteHeader(404)</span>
         }
 }
 
-func (s *server) publish(ctx *fasthttp.RequestCtx) <span class="cov8" title="1">{
-        args := ctx.PostArgs()
+func (s *server) publish(w http.ResponseWriter, r *http.Request) <span class="cov8" title="1">{
+        r.ParseForm()
         msg := newMessage(
-                string(args.Peek("type")),
-                s.verifyPublish(ctx, argTopics(args)),
-                args.Peek("data"),
+                r.Form.Get("type"),
+                s.verifyPublish(r, r.Form["topic"]),
+                r.Form.Get("data"),
         )
         if len(msg.Topics) == 0 </span><span class="cov8" title="1">{
-                ctx.SetStatusCode(403)
+                w.WriteHeader(403)
                 return
         }</span>
         <span class="cov8" title="1">s.hub.Broadcast(msg)
-        ctx.SetContentType("application/ld+json")
-        ctx.Write([]byte(msg.ID))
+        w.Header().Set("Content-Type", "application/ld+json")
+        w.Write([]byte(msg.ID))
         s.metrics.Publish()</span>
 }
 
-func (s *server) options(ctx *fasthttp.RequestCtx) <span class="cov8" title="1">{
-        ctx.Response.Header.Set("Access-Control-Allow-Origin", s.cfg.CORS_ORIGINS)
-        ctx.Response.Header.Set("Access-Control-Allow-Headers", "Authorization")
-        ctx.Response.Header.Set("Access-Control-Allow-Credentials", "true")
+func (s *server) options(w http.ResponseWriter, _ *http.Request) <span class="cov8" title="1">{
+        w.Header().Set("Access-Control-Allow-Origin", s.cfg.CORS_ORIGINS)
+        w.Header().Set("Access-Control-Allow-Headers", "Authorization")
+        w.Header().Set("Access-Control-Allow-Credentials", "true")
 }</span>
 
-func (s *server) subscribe(ctx *fasthttp.RequestCtx) <span class="cov8" title="1">{
-        topics := argTopics(ctx.Request.URI().QueryArgs())
-        topics, jwtExpires := s.verifySubscribe(ctx, topics)
+func (s *server) subscribe(w http.ResponseWriter, r *http.Request) <span class="cov8" title="1">{
+        r.ParseForm()
+        topics := r.Form["topic"]
+        topics, jwtExpires := s.verifySubscribe(r, topics)
         if len(topics) &lt; 1 </span><span class="cov8" title="1">{
                 return
         }</span>
@@ -768,58 +784,59 @@ func (s *server) subscribe(ctx *fasthttp.RequestCtx) <span class="cov8" title="1
         <span class="cov8" title="1">topics, err := s.normalize(topics)
         if err != nil </span><span class="cov0" title="0">{
                 log.Print(err)
-                ctx.SetStatusCode(400)
+                w.WriteHeader(400)
                 return
         }</span>
-        <span class="cov8" title="1">ctx.SetContentType("text/event-stream")
-        ctx.Response.Header.Set("Cache-Control", "no-cache")
-        ctx.Response.Header.Set("Connection", "keep-alive")
-        ctx.Response.Header.Set("Transfer-Encoding", "chunked")
-        ctx.Response.Header.Set("Access-Control-Allow-Origin", s.cfg.CORS_ORIGINS)
-        ctx.Response.Header.Set("Access-Control-Allow-Headers", "Authorization")
-        ctx.Response.Header.Set("Access-Control-Allow-Credentials", "true")
-        conn := newConnection(topics)
+        <span class="cov8" title="1">w.Header().Set("Content-Type", "text/event-stream")
+        w.Header().Set("Cache-Control", "no-cache")
+        w.Header().Set("Connection", "keep-alive")
+        w.Header().Set("Transfer-Encoding", "chunked")
+        w.Header().Set("Access-Control-Allow-Origin", s.cfg.CORS_ORIGINS)
+        w.Header().Set("Access-Control-Allow-Headers", "Authorization")
+        w.Header().Set("Access-Control-Allow-Credentials", "true")
+        if _, err := w.Write([]byte(":\n")); err != nil </span><span class="cov0" title="0">{
+                return
+        }</span>
+        <span class="cov8" title="1">conn := newConnection(topics)
         conn.Announce(s.hub, true)
         s.hub.Register(conn)
-        ctx.SetBodyStreamWriter(fasthttp.StreamWriter(func(w *bufio.Writer) </span><span class="cov8" title="1">{
-                defer s.hub.Unregister(conn)
-                defer conn.Announce(s.hub, false)
-                defer s.metrics.Disconnect()
-                defer s.metrics.Unsubscribe(len(conn.topics))
-                w.Write([]byte(":\n"))
-                if err := w.Flush(); err != nil </span><span class="cov0" title="0">{
-                        return
-                }</span>
-                <span class="cov8" title="1">ping := time.NewTicker(pingPeriod)
-                defer ping.Stop()
-                var last string
-                for </span><span class="cov8" title="1">{
-                        select </span>{
-                        case msg, ok := &lt;-conn.send:<span class="cov8" title="1">
-                                if !ok </span><span class="cov0" title="0">{
-                                        return
-                                }</span>
-                                <span class="cov8" title="1">if msg.ID == last </span><span class="cov0" title="0">{
-                                        break</span>
-                                }
-                                <span class="cov8" title="1">msg.WriteTo(w)
-                                if err := w.Flush(); err != nil </span><span class="cov0" title="0">{
-                                        return
-                                }</span>
-                                <span class="cov8" title="1">last = msg.ID
-                                s.metrics.Send()</span>
-                        case &lt;-ping.C:<span class="cov8" title="1">
-                                w.Write([]byte(":\n"))
-                                if err := w.Flush(); err != nil </span><span class="cov8" title="1">{
-                                        return
-                                }</span>
-                        case &lt;-s.clock.After(jwtExpires):<span class="cov0" title="0">
-                                return</span>
+        defer s.hub.Unregister(conn)
+        defer conn.Announce(s.hub, false)
+        defer s.metrics.Disconnect()
+        defer s.metrics.Unsubscribe(len(conn.topics))
+        s.metrics.Connect()
+        s.metrics.Subscribe(len(conn.topics))
+        flush := w.(http.Flusher).Flush
+        flush()
+        ping := time.NewTicker(pingPeriod)
+        defer ping.Stop()
+        var last string
+        for </span><span class="cov8" title="1">{
+                select </span>{
+                case msg, ok := &lt;-conn.send:<span class="cov8" title="1">
+                        if !ok </span><span class="cov0" title="0">{
+                                return
+                        }</span>
+                        <span class="cov8" title="1">if msg.ID == last </span><span class="cov0" title="0">{
+                                break</span>
                         }
+                        <span class="cov8" title="1">if _, err := msg.WriteTo(w); err != nil </span><span class="cov0" title="0">{
+                                return
+                        }</span>
+                        <span class="cov8" title="1">flush()
+                        last = msg.ID
+                        s.metrics.Send()</span>
+                case &lt;-ping.C:<span class="cov8" title="1">
+                        if _, err := w.Write([]byte(":\n")); err != nil </span><span class="cov0" title="0">{
+                                return
+                        }</span>
+                        <span class="cov8" title="1">flush()</span>
+                case &lt;-r.Context().Done():<span class="cov8" title="1">
+                        return</span>
+                case &lt;-s.clock.After(jwtExpires):<span class="cov0" title="0">
+                        return</span>
                 }
-        }))
-        <span class="cov8" title="1">s.metrics.Connect()
-        s.metrics.Subscribe(len(conn.topics))</span>
+        }
 }
 
 func (s *server) normalize(topics []string) ([]string, error) <span class="cov8" title="1">{
@@ -835,8 +852,8 @@ func (s *server) normalize(topics []string) ([]string, error) <span class="cov8"
         <span class="cov8" title="1">return topics, nil</span>
 }
 
-func (s *server) verifySubscribe(ctx *fasthttp.RequestCtx, topics []string) (res []string, jwtExpires time.Duration) <span class="cov8" title="1">{
-        claims := jwtTokenClaims(ctx, s.allSubKeys())
+func (s *server) verifySubscribe(r *http.Request, topics []string) (res []string, jwtExpires time.Duration) <span class="cov8" title="1">{
+        claims := jwtTokenClaims(r, s.allSubKeys())
         if claims == nil </span><span class="cov8" title="1">{
                 return
         }</span>
@@ -851,8 +868,8 @@ func (s *server) verifySubscribe(ctx *fasthttp.RequestCtx, topics []string) (res
         <span class="cov8" title="1">return</span>
 }
 
-func (s *server) verifyPublish(ctx *fasthttp.RequestCtx, topics []string) (res []string) <span class="cov8" title="1">{
-        claims := jwtTokenClaims(ctx, s.allPubKeys())
+func (s *server) verifyPublish(r *http.Request, topics []string) (res []string) <span class="cov8" title="1">{
+        claims := jwtTokenClaims(r, s.allPubKeys())
         if claims == nil </span><span class="cov8" title="1">{
                 return
         }</span>
@@ -865,8 +882,8 @@ func (s *server) verifyPublish(ctx *fasthttp.RequestCtx, topics []string) (res [
         <span class="cov8" title="1">return</span>
 }
 
-func (s *server) list(ctx *fasthttp.RequestCtx) <span class="cov8" title="1">{
-        ctx.SetContentType("application/ld+json")
+func (s *server) list(w http.ResponseWriter, r *http.Request) <span class="cov8" title="1">{
+        w.Header().Set("Content-Type", "application/ld+json")
         list := subscriptionList{
                 Context:     "github.com/pantopic/mercure-lite",
                 ID:          subscriptionTopic,
@@ -879,7 +896,7 @@ func (s *server) list(ctx *fasthttp.RequestCtx) <span class="cov8" title="1">{
                 }</span>
         }
         <span class="cov8" title="1">b, _ := json.Marshal(list)
-        ctx.Write(b)</span>
+        w.Write(b)</span>
 }
 
 func (s *server) allPubKeys() []any <span class="cov8" title="1">{
@@ -952,7 +969,6 @@ import (
         "fmt"
 
         "github.com/gofrs/uuid/v5"
-        "github.com/valyala/fasthttp"
 
         "github.com/pantopic/mercure-lite"
 )
@@ -966,15 +982,6 @@ func uuidv7() string <span class="cov8" title="1">{
         uuid, _ := uuid.NewV7()
         return fmt.Sprintf("urn:uuid:%s", uuid)
 }</span>
-
-func argTopics(args *fasthttp.Args) []string <span class="cov8" title="1">{
-        bTopics := args.PeekMulti("topic")
-        topics := make([]string, len(bTopics))
-        for i, b := range bTopics </span><span class="cov8" title="1">{
-                topics[i] = string(b)
-        }</span>
-        <span class="cov8" title="1">return topics</span>
-}
 </pre>
 		
 		</div>
