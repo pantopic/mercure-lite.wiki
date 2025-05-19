@@ -65,7 +65,7 @@
 				
 				<option value="file4">github.com/pantopic/mercure-lite/internal/jwt.go (98.3%)</option>
 				
-				<option value="file5">github.com/pantopic/mercure-lite/internal/message.go (90.9%)</option>
+				<option value="file5">github.com/pantopic/mercure-lite/internal/message.go (77.3%)</option>
 				
 				<option value="file6">github.com/pantopic/mercure-lite/internal/metrics.go (91.9%)</option>
 				
@@ -556,9 +556,9 @@ func (msg *message) WriteTo(w io.Writer) (n int64, err error) <span class="cov8"
         <span class="cov8" title="1">return int64(len(out)), nil</span>
 }
 
-func (msg *message) release() <span class="cov8" title="1">{
+func (msg *message) release() <span class="cov0" title="0">{
         // msg must be released by both publisher and subscriber
-        if msg.n.Add(1)%2 == 0 </span><span class="cov8" title="1">{
+        if msg.n.Add(1)%2 == 0 </span><span class="cov0" title="0">{
                 msg.ID = uuidv7()
                 messagePool.Put(msg)
         }</span>
@@ -839,7 +839,6 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request) <span class="co
                 s.verifyPublish(r, r.Form["topic"]),
                 r.Form.Get("data"),
         )
-        defer msg.release()
         if len(msg.Topics) == 0 </span><span class="cov8" title="1">{
                 w.WriteHeader(403)
                 return
@@ -910,7 +909,6 @@ func (s *server) subscribe(w http.ResponseWriter, r *http.Request) <span class="
                         }</span>
                         <span class="cov8" title="1">flush()
                         last = msg.ID
-                        msg.release()
                         s.metrics.Send()</span>
                 case &lt;-ping.C:<span class="cov8" title="1">
                         if _, err := w.Write([]byte(":\n")); err != nil </span><span class="cov0" title="0">{
