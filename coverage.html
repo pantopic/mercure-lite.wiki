@@ -63,7 +63,7 @@
 				
 				<option value="file3">github.com/pantopic/mercure-lite/internal/jwks.go (100.0%)</option>
 				
-				<option value="file4">github.com/pantopic/mercure-lite/internal/jwt.go (98.2%)</option>
+				<option value="file4">github.com/pantopic/mercure-lite/internal/jwt.go (96.6%)</option>
 				
 				<option value="file5">github.com/pantopic/mercure-lite/internal/message.go (90.9%)</option>
 				
@@ -487,6 +487,9 @@ func jwtTokenClaims(r *http.Request, keys []any, debug bool) *tokenClaims <span 
                         break</span>
                 }
         }
+        <span class="cov8" title="1">if token == nil </span><span class="cov0" title="0">{
+                return nil
+        }</span>
         <span class="cov8" title="1">if !token.Valid </span><span class="cov8" title="1">{
                 if debug </span><span class="cov0" title="0">{
                         log.Printf("Invalid token: %v: %s", err, tokenStr)
