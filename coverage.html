@@ -839,14 +839,14 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request) <span class="co
                 return
         }</span>
         <span class="cov8" title="1">s.hub.Broadcast(msg)
-        w.Header().Set("Content-Type", "application/ld+json")
+        w.Header().Set("Content-Type", "text/plain; charset=utf-8")
         w.Write([]byte(msg.ID))
         s.metrics.Publish()</span>
 }
 
 func (s *server) options(w http.ResponseWriter, _ *http.Request) <span class="cov8" title="1">{
         w.Header().Set("Access-Control-Allow-Origin", s.cfg.CORS_ORIGINS)
-        w.Header().Set("Access-Control-Allow-Headers", "Authorization")
+        w.Header().Set("Access-Control-Allow-Headers", "Authorization, Last-Event-ID, Cache-Control")
         w.Header().Set("Access-Control-Allow-Credentials", "true")
 }</span>
 
