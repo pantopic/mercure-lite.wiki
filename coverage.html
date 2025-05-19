@@ -63,7 +63,7 @@
 				
 				<option value="file3">github.com/pantopic/mercure-lite/internal/jwks.go (100.0%)</option>
 				
-				<option value="file4">github.com/pantopic/mercure-lite/internal/jwt.go (100.0%)</option>
+				<option value="file4">github.com/pantopic/mercure-lite/internal/jwt.go (98.2%)</option>
 				
 				<option value="file5">github.com/pantopic/mercure-lite/internal/message.go (90.9%)</option>
 				
@@ -460,7 +460,7 @@ type tokenClaims struct {
         jwt.RegisteredClaims
 }
 
-func jwtTokenClaims(r *http.Request, keys []any) *tokenClaims <span class="cov8" title="1">{
+func jwtTokenClaims(r *http.Request, keys []any, debug bool) *tokenClaims <span class="cov8" title="1">{
         tokenStr := r.Header.Get("Authorization")
         if parts := strings.Split(tokenStr, " "); len(parts) == 2 </span><span class="cov8" title="1">{
                 tokenStr = parts[1]
@@ -488,9 +488,11 @@ func jwtTokenClaims(r *http.Request, keys []any) *tokenClaims <span class="cov8"
                 }
         }
         <span class="cov8" title="1">if !token.Valid </span><span class="cov8" title="1">{
-                log.Printf("Invalid token: %v", err)
-                return nil
-        }</span>
+                if debug </span><span class="cov0" title="0">{
+                        log.Printf("Invalid token: %v: %s", err, tokenStr)
+                }</span>
+                <span class="cov8" title="1">return nil</span>
+        }
         <span class="cov8" title="1">return token.Claims.(*tokenClaims)</span>
 }
 </pre>
@@ -933,7 +935,7 @@ func (s *server) normalize(topics []string) ([]string, error) <span class="cov8"
 }
 
 func (s *server) verifySubscribe(r *http.Request, topics []string) (res []string, jwtExpires time.Duration) <span class="cov8" title="1">{
-        claims := jwtTokenClaims(r, s.allSubKeys())
+        claims := jwtTokenClaims(r, s.allSubKeys(), s.cfg.DEBUG)
         if claims == nil </span><span class="cov8" title="1">{
                 return
         }</span>
@@ -950,7 +952,7 @@ func (s *server) verifySubscribe(r *http.Request, topics []string) (res []string
 }
 
 func (s *server) verifyPublish(r *http.Request, topics []string) (res []string) <span class="cov8" title="1">{
-        claims := jwtTokenClaims(r, s.allPubKeys())
+        claims := jwtTokenClaims(r, s.allPubKeys(), s.cfg.DEBUG)
         if claims == nil </span><span class="cov8" title="1">{
                 return
         }</span>
