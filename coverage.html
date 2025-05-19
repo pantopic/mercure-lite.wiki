@@ -63,7 +63,7 @@
 				
 				<option value="file3">github.com/pantopic/mercure-lite/internal/jwks.go (100.0%)</option>
 				
-				<option value="file4">github.com/pantopic/mercure-lite/internal/jwt.go (98.2%)</option>
+				<option value="file4">github.com/pantopic/mercure-lite/internal/jwt.go (98.3%)</option>
 				
 				<option value="file5">github.com/pantopic/mercure-lite/internal/message.go (90.9%)</option>
 				
@@ -464,12 +464,16 @@ func jwtTokenClaims(r *http.Request, keys []any, debug bool) *tokenClaims <span 
         tokenStr := r.Header.Get("Authorization")
         if parts := strings.Split(tokenStr, " "); len(parts) == 2 </span><span class="cov8" title="1">{
                 tokenStr = parts[1]
-        }</span> else<span class="cov8" title="1"> {
+        }</span>
+        <span class="cov8" title="1">if tokenStr == "" </span><span class="cov8" title="1">{
                 cookies := r.CookiesNamed("mercureAuthorization")
                 if len(cookies) &gt; 0 </span><span class="cov8" title="1">{
                         tokenStr = cookies[0].Value
                 }</span>
         }
+        <span class="cov8" title="1">if tokenStr == "" </span><span class="cov8" title="1">{
+                tokenStr = r.Form.Get("authorization")
+        }</span>
         <span class="cov8" title="1">if tokenStr == "" </span><span class="cov8" title="1">{
                 return nil
         }</span>
@@ -869,7 +873,7 @@ func (s *server) subscribe(w http.ResponseWriter, r *http.Request) <span class="
                 return
         }</span>
         <span class="cov8" title="1">w.Header().Set("Content-Type", "text/event-stream")
-        w.Header().Set("Cache-Control", "no-cache")
+        w.Header().Set("Cache-Control", "private, no-cache")
         w.Header().Set("Connection", "keep-alive")
         w.Header().Set("Transfer-Encoding", "chunked")
         w.Header().Set("Access-Control-Allow-Origin", s.cfg.CORS_ORIGINS)
