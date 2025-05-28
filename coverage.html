@@ -67,9 +67,9 @@
 				
 				<option value="file5">github.com/pantopic/mercure-lite/internal/message.go (93.8%)</option>
 				
-				<option value="file6">github.com/pantopic/mercure-lite/internal/metrics.go (91.9%)</option>
+				<option value="file6">github.com/pantopic/mercure-lite/internal/metrics.go (89.4%)</option>
 				
-				<option value="file7">github.com/pantopic/mercure-lite/internal/server.go (94.5%)</option>
+				<option value="file7">github.com/pantopic/mercure-lite/internal/server.go (94.6%)</option>
 				
 				<option value="file8">github.com/pantopic/mercure-lite/internal/util.go (81.8%)</option>
 				
@@ -564,28 +564,34 @@ import (
         "context"
         "log"
         "net/http"
+        "time"
 
+        "github.com/logbn/mvfifo"
         "github.com/prometheus/client_golang/prometheus"
         "github.com/prometheus/client_golang/prometheus/promauto"
         "github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 type metrics struct {
+        cache  *mvfifo.Cache
         ctx    context.Context
         listen string
         server *http.Server
 
         connections_active     prometheus.Gauge
-        connections_total      prometheus.Counter
         connections_terminated prometheus.Counter
-        subscriptions_active   prometheus.Gauge
-        subscriptions_total    prometheus.Counter
+        connections_total      prometheus.Counter
+        message_cache_age      prometheus.Gauge
+        message_cache_count    prometheus.Gauge
+        message_cache_size     prometheus.Gauge
         messages_published     prometheus.Counter
         messages_sent          prometheus.Counter
+        subscriptions_active   prometheus.Gauge
+        subscriptions_total    prometheus.Counter
 }
 
-func NewMetrics(listen string) *metrics <span class="cov8" title="1">{
-        return &amp;metrics{listen: listen}
+func NewMetrics(listen string, cache *mvfifo.Cache) *metrics <span class="cov8" title="1">{
+        return &amp;metrics{listen: listen, cache: cache}
 }</span>
 
 func (m *metrics) Start(ctx context.Context) <span class="cov8" title="1">{
@@ -604,9 +610,17 @@ func (m *metrics) Start(ctx context.Context) <span class="cov8" title="1">{
                 }</span>
         }()
         <span class="cov8" title="1">go func() </span><span class="cov8" title="1">{
+                t := time.NewTicker(time.Second)
+                defer t.Stop()
                 select </span>{
-                case &lt;-ctx.Done():<span class="cov8" title="1">
-                        m.Stop()</span>
+                case &lt;-t.C:<span class="cov8" title="1">
+                        cur, _ := m.cache.First()
+                        m.message_cache_age.Set(float64((cur*100 - uint64(time.Now().UnixNano())) / uint64(time.Second)))
+                        m.message_cache_count.Set(float64(m.cache.Len()))
+                        m.message_cache_size.Set(float64(m.cache.Size()))</span>
+                case &lt;-ctx.Done():<span class="cov0" title="0">
+                        m.Stop()
+                        return</span>
                 }
         }()
 }
@@ -667,13 +681,17 @@ func (m *metrics) init() <span class="cov8" title="1">{
                 Name: "mercure_lite_connections_terminated",
                 Help: "Total number of connections terminated",
         })
-        m.subscriptions_active = promauto.NewGauge(prometheus.GaugeOpts{
-                Name: "mercure_lite_subscriptions_active",
-                Help: "Number of active subsriptions",
+        m.message_cache_age = promauto.NewGauge(prometheus.GaugeOpts{
+                Name: "mercure_lite_message_cache_age",
+                Help: "Age of oldest message in the cache",
         })
-        m.subscriptions_total = promauto.NewCounter(prometheus.CounterOpts{
-                Name: "mercure_lite_subscriptions_total",
-                Help: "Total number of subscriptions created",
+        m.message_cache_count = promauto.NewGauge(prometheus.GaugeOpts{
+                Name: "mercure_lite_message_cache_count",
+                Help: "Number of messages presently stored in the cache",
+        })
+        m.message_cache_size = promauto.NewGauge(prometheus.GaugeOpts{
+                Name: "mercure_lite_message_cache_size",
+                Help: "Number of bytes presently stored in the cache",
         })
         m.messages_published = promauto.NewCounter(prometheus.CounterOpts{
                 Name: "mercure_lite_messages_published",
@@ -682,6 +700,14 @@ func (m *metrics) init() <span class="cov8" title="1">{
         m.messages_sent = promauto.NewCounter(prometheus.CounterOpts{
                 Name: "mercure_lite_messages_sent",
                 Help: "Total number of messages sent",
+        })
+        m.subscriptions_active = promauto.NewGauge(prometheus.GaugeOpts{
+                Name: "mercure_lite_subscriptions_active",
+                Help: "Number of active subsriptions",
+        })
+        m.subscriptions_total = promauto.NewCounter(prometheus.CounterOpts{
+                Name: "mercure_lite_subscriptions_total",
+                Help: "Total number of subscriptions created",
         })
 }</span>
 </pre>
@@ -732,12 +758,13 @@ type server struct {
 }
 
 func NewServer(cfg Config) *server <span class="cov8" title="1">{
+        var cache = mvfifo.NewCache(mvfifo.WithMaxSizeBytes(max(cfg.CACHE_SIZE_MB, 16) &lt;&lt; 20))
         var m *metrics
         if len(cfg.METRICS) &gt; 0 </span><span class="cov8" title="1">{
-                m = NewMetrics(cfg.METRICS)
+                m = NewMetrics(cfg.METRICS, cache)
         }</span>
         <span class="cov8" title="1">return &amp;server{
-                cache:        mvfifo.NewCache(mvfifo.WithMaxSizeBytes(max(cfg.CACHE_SIZE_MB, 16) &lt;&lt; 20)),
+                cache:        cache,
                 cfg:          cfg,
                 clock:        clock.New(),
                 httpClient:   &amp;http.Client{Timeout: 5 * time.Second},
