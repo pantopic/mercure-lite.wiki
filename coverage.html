@@ -67,7 +67,7 @@
 				
 				<option value="file5">github.com/pantopic/mercure-lite/internal/message.go (93.8%)</option>
 				
-				<option value="file6">github.com/pantopic/mercure-lite/internal/metrics.go (89.4%)</option>
+				<option value="file6">github.com/pantopic/mercure-lite/internal/metrics.go (93.8%)</option>
 				
 				<option value="file7">github.com/pantopic/mercure-lite/internal/server.go (94.6%)</option>
 				
@@ -612,15 +612,17 @@ func (m *metrics) Start(ctx context.Context) <span class="cov8" title="1">{
         <span class="cov8" title="1">go func() </span><span class="cov8" title="1">{
                 t := time.NewTicker(time.Second)
                 defer t.Stop()
-                select </span>{
-                case &lt;-t.C:<span class="cov8" title="1">
-                        cur, _ := m.cache.First()
-                        m.message_cache_age.Set(float64((cur*100 - uint64(time.Now().UnixNano())) / uint64(time.Second)))
-                        m.message_cache_count.Set(float64(m.cache.Len()))
-                        m.message_cache_size.Set(float64(m.cache.Size()))</span>
-                case &lt;-ctx.Done():<span class="cov0" title="0">
-                        m.Stop()
-                        return</span>
+                for </span><span class="cov8" title="1">{
+                        select </span>{
+                        case &lt;-t.C:<span class="cov8" title="1">
+                                cur, _ := m.cache.First()
+                                m.message_cache_age.Set(float64((cur*100 - uint64(time.Now().UnixNano())) / uint64(time.Second)))
+                                m.message_cache_count.Set(float64(m.cache.Len()))
+                                m.message_cache_size.Set(float64(m.cache.Size()))</span>
+                        case &lt;-ctx.Done():<span class="cov8" title="1">
+                                m.Stop()
+                                return</span>
+                        }
                 }
         }()
 }
