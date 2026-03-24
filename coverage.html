@@ -278,28 +278,24 @@ func (h *hubMulti) Run(ctx context.Context) <span class="cov8" title="1">{
         for _, h := range h.hubs </span><span class="cov8" title="1">{
                 go h.Run(ctx)
         }</span>
-        <span class="cov8" title="1">return</span>
 }
 
 func (h *hubMulti) Register(c *connection) <span class="cov8" title="1">{
         for _, topic := range c.topics </span><span class="cov8" title="1">{
                 h.hubs[h.hash(topic)].Register(c)
         }</span>
-        <span class="cov8" title="1">return</span>
 }
 
 func (h *hubMulti) Unregister(c *connection) <span class="cov8" title="1">{
         for _, topic := range c.topics </span><span class="cov8" title="1">{
                 h.hubs[h.hash(topic)].Unregister(c)
         }</span>
-        <span class="cov8" title="1">return</span>
 }
 
 func (h *hubMulti) Broadcast(m *message) <span class="cov8" title="1">{
         for _, topic := range m.Topics </span><span class="cov8" title="1">{
                 h.hubs[h.hash(topic)].Broadcast(m)
         }</span>
-        <span class="cov8" title="1">return</span>
 }
 
 func (h *hubMulti) Connections() map[*connection]bool <span class="cov8" title="1">{
